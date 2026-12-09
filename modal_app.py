@@ -6,6 +6,12 @@ This file *is* the infrastructure: Modal reads it and creates the image, storage
     uv run modal run modal_app.py::daily      # run the daily job once, now (e.g. right after the first deploy)
 
 The forecasting code lives in src/vicdemand and knows nothing about Modal.
+
+Both images install the exact versions in uv.lock, every package included (not just the ones we name), via two files
+exported from it. After changing dependencies, refresh them (a test fails if they're out of date):
+
+    uv export --frozen --only-group web --no-hashes --no-emit-project --no-header -o requirements/web.txt
+    uv export --frozen --no-dev --no-emit-project --no-hashes --no-header --no-emit-package torch -o requirements/job.txt
 """
 
 from pathlib import Path
@@ -14,18 +20,15 @@ import modal
 
 app = modal.App("vic-demand-forecast")
 
-# Two images (the software installed on the machine), versions pinned to match uv.lock so production runs what the tests ran.
-# The web endpoint only reads a JSON file, so it gets a small image and wakes up fast.
+# Two images (the software installed on the machine). The web endpoint only reads a JSON file, so it gets a small image
+# and wakes up fast.
 web_image = (
     modal.Image.debian_slim(python_version="3.13")
-    .uv_pip_install("fastapi[standard]==0.162.0")
+    .uv_pip_install(requirements=["requirements/web.txt"])
     .add_local_python_source("vicdemand")
 )
 
 HF_CACHE = "/models"
-
-
-TIMESTRAL = "git+https://github.com/mistralai/timestral.git@a534bdbd244d64f3d9d743f46c7bf6fc330ed4ff"  # pinned, as in uv.lock
 
 
 def download_weights():
@@ -36,14 +39,14 @@ def download_weights():
     snapshot_download("mistralai/Timestral-209M")  # Modified MIT licence, (c) 2026 Mistral AI
 
 
-# The nightly job runs the models. PyTorch comes from its CPU-only index (no 2 GB of CUDA libraries: we don't use a GPU).
+# The nightly job runs the models. PyTorch comes from its CPU-only index (no 2 GB of CUDA libraries: we don't use a GPU),
+# so it's installed on its own first (same version as uv.lock) and left out of job.txt.
 # The foundation models' weights (Chronos-2 ~480 MB, Timestral ~840 MB) are downloaded once while the image is built, not on every run.
 job_image = (
     modal.Image.debian_slim(python_version="3.13")
-    .apt_install("git")  # Timestral is installed from Mistral's GitHub repo
+    .apt_install("git")  # Timestral is installed from Mistral's GitHub repo, at the commit pinned in uv.lock
     .uv_pip_install("torch==2.14.1", index_url="https://download.pytorch.org/whl/cpu")
-    .uv_pip_install("pandas==3.1.0", "pyarrow==26.0.0", "numpy==2.5.4", "httpx==0.28.1", "fastapi[standard]==0.162.0",
-                    "lightgbm==4.7.0", "statsforecast==2.0.1", "chronos-forecasting==2.3.2", "holidays==0.107", TIMESTRAL)
+    .uv_pip_install(requirements=["requirements/job.txt"])
     .env({"HF_HOME": HF_CACHE, "HF_HUB_OFFLINE": "1"})  # offline: use the baked-in weights, never re-download at run time
     .run_function(download_weights, env={"HF_HUB_OFFLINE": "0"})
     .add_local_python_source("vicdemand")
@@ -79,6 +82,7 @@ def daily():
     volumes={ROOT: volume},
     min_containers=0,  # scale to zero between visits, so idle time costs nothing
     max_containers=1,  # hard ceiling on parallel machines, which also caps the bill
+    cpu=0.125, memory=256,  # it only hands out a cached JSON file; a small machine also limits what a flood of requests costs
     scaledown_window=60,
 )
 @modal.concurrent(max_inputs=20)

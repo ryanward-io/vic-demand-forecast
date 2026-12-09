@@ -98,15 +98,20 @@ def relative(results: pd.DataFrame, base: str = "naive_week") -> dict[str, float
     return out
 
 
-def compare(results: pd.DataFrame, a: str, b: str, n_boot: int = 4000, seed: int = 0) -> dict:
+def compare(results: pd.DataFrame, a: str, b: str, n_boot: int = 4000, seed: int = 0, block: int = 7) -> dict:
     """How much smaller `a`'s average miss is than `b`'s (MW, over the two days), with a 95% paired bootstrap interval
-    over origins, and the share of days `a` was closer. A positive `mw` means `a` is better. The interval resamples whole
-    days, because errors within a day are strongly correlated."""
+    over origins, and the share of days `a` was closer. A positive `mw` means `a` is better.
+
+    The interval resamples runs of `block` consecutive days (a moving-block bootstrap), not single days: a model that
+    has a bad day tends to have a bad next day too (a heatwave, a holiday week), and treating days as independent
+    makes the interval too narrow."""
     per_day = (results.assign(err=(results["forecast"] - results["actual"]).abs())
                .pivot_table(index="origin", columns="model", values="err", aggfunc="mean")[[a, b]].dropna())
     diff = (per_day[b] - per_day[a]).to_numpy()
     rng = np.random.default_rng(seed)
-    boots = diff[rng.integers(0, len(diff), (n_boot, len(diff)))].mean(axis=1)
+    n, block = len(diff), max(1, min(block, len(diff)))
+    starts = rng.integers(0, n - block + 1, (n_boot, -(-n // block)))
+    boots = diff[(starts[:, :, None] + np.arange(block)).reshape(n_boot, -1)[:, :n]].mean(axis=1)
     lo, hi = np.percentile(boots, [2.5, 97.5])
     return {"a": a, "b": b, "mw": round(float(diff.mean()), 1), "lo": round(float(lo), 1), "hi": round(float(hi), 1),
             "a_better_pct": round(float((diff > 0).mean() * 100), 0), "days": int(len(diff)), "tie": bool(lo <= 0 <= hi)}

@@ -1,7 +1,7 @@
 [project]
 name = "vicdemand"
 version = "0.1.0"
-description = "Nightly half-hourly forecasts of Victorian electricity demand from nine models, scored against actuals and AEMO"
+description = "Nightly half-hourly forecasts of Victorian electricity demand from ten models, scored against actuals and AEMO"
 readme = "README.md"
 authors = [
     { name = "Ryan Ward", email = "wardyryan1@gmail.com" }
@@ -30,6 +30,10 @@ dev = [
     "modal>=1.6.3",
     "pytest>=9.2.0",
     "uvicorn>=0.54.0",
+]
+# What the web endpoint's image needs (it only serves a JSON file). requirements/web.txt is exported from this group.
+web = [
+    "fastapi>=0.162.0",
 ]
 
 # CPU-only PyTorch (for Chronos): the default wheels bundle ~2 GB of CUDA we don't need.

@@ -175,3 +175,42 @@ def test_arima_batch_matches_one_at_a_time(series):
     many = m.forecast_many([(demand.loc[:o], weather, o) for o in origins], 2 * DAY)
     for a, b in zip(one, many):
         np.testing.assert_allclose(a.to_numpy(), b.to_numpy(), rtol=1e-6)
+
+
+def test_live_scores_compare_models_on_the_same_days():
+    # "late" joined on day 10, and the early days were hard for everyone: on its own days it would look better than "a".
+    days = 20
+    r = _results({"a": [300] * 10 + [100] * 10, "late": [None] * 10 + [120] * 10, "new": [None] * 17 + [10] * 3})
+    shared, since = pipeline._shared(r)
+    s = backtest.score(shared)["mae"].xs("today", level="lead")
+    assert s["a"] == 100 and s["late"] == 120  # both scored on days 10-19 only
+    assert shared[shared["model"] == "new"]["origin"].nunique() == 3  # too few days: scored on its own, not shrinking the rest
+    assert since["late"] == "2026-01-11" and len(shared[shared["model"] == "a"]) == days - 10
+
+
+def test_compare_resamples_whole_weeks():
+    # A difference that comes in runs (a model having a bad fortnight) is less certain than the same days shuffled.
+    runs = np.repeat([60.0, -40.0] * 6, 14)
+    blocky = backtest.compare(_results({"a": list(200 - runs), "b": [200.0] * len(runs)}), "a", "b")
+    single = backtest.compare(_results({"a": list(200 - runs), "b": [200.0] * len(runs)}), "a", "b", block=1)
+    assert blocky["mw"] == single["mw"] and (blocky["hi"] - blocky["lo"]) > 1.5 * (single["hi"] - single["lo"])
+
+
+def test_api_compresses_the_forecast(tmp_path):
+    (tmp_path / "latest.json").write_text('{"origin": "' + "x" * 5000 + '"}')
+    r = TestClient(create_app(tmp_path)).get("/forecast", headers={"Accept-Encoding": "gzip"})
+    assert r.headers.get("content-encoding") == "gzip"
+
+
+@pytest.mark.parametrize("name,args", [
+    ("web", ["--only-group", "web"]),
+    ("job", ["--no-dev", "--no-emit-package", "torch"]),
+])
+def test_modal_requirements_match_the_lock_file(name, args):
+    """modal_app.py builds its images from requirements/*.txt; they must say exactly what uv.lock says."""
+    import subprocess
+    from pathlib import Path
+    root = Path(__file__).parent.parent
+    out = subprocess.run(["uv", "export", "--frozen", "--no-hashes", "--no-emit-project", "--no-header", *args],
+                         capture_output=True, text=True, cwd=root, check=True).stdout
+    assert out == (root / "requirements" / f"{name}.txt").read_text(), f"refresh requirements/{name}.txt (see modal_app.py)"

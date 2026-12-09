@@ -96,8 +96,9 @@ class ARIMA:
 
     The other, dynamic harmonic regression (Fourier terms for the cycles inside one ARIMA, no MSTL), was tried first and
     lost: on weeks from 2025, before the backtest year, it missed by 465 MW in winter against 253 MW for this, because
-    a handful of sine waves can't draw the difference between weekday and weekend mornings. The choice was made on 2025
-    data so the backtest year stayed untouched.
+    a handful of sine waves can't draw the difference between weekday and weekend mornings. The choice (and the window
+    length and the 18 degree base) was made on origins in 13-26 Jan, 16-29 Jun and 4-10 Aug 2025, with archived weather
+    forecasts, so the backtest year (from 1 Oct 2025) stayed untouched.
 
     Temperature enters as heating and cooling degrees (below / above 18 degrees C), because demand rises in both cold and
     heat, a U shape a straight line in temperature can't capture."""

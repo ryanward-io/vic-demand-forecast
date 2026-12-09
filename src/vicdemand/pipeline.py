@@ -26,11 +26,31 @@ REFIT_DAYS = 7  # retrain learned models weekly: a day's extra data changes litt
 # The nightly run issues about an hour after its midnight origin. A forecast issued much later (a manual rerun, or a night
 # when AEMO's file lagged and the origin fell back a day) has seen more of the day it forecasts, so it isn't scored.
 MAX_LATE = pd.Timedelta(hours=3)
+MIN_LIVE_DAYS = 7  # a model needs this many scored days before it's ranked with the others (the page greys out the rest)
 
 
 def _late(log: pd.DataFrame) -> pd.Series:
     issued = pd.to_datetime(log["issued"], utc=True).dt.tz_convert(data.NEM_TZ).dt.tz_localize(None)
     return issued - pd.to_datetime(log["origin"]) > MAX_LATE
+
+
+def _shared(scored: pd.DataFrame) -> tuple[pd.DataFrame, dict[str, str]]:
+    """The live rows to score, so that models are compared on the same half-hours.
+
+    Models join the live record on different days, and some stretches are harder to forecast than others; ranking a model
+    that started in an easy month against ones that also cover a hard one would flatter it. So every model with at least
+    MIN_LIVE_DAYS of scores is scored only on the half-hours all of them forecast. A newer model with fewer days is scored
+    on its own days (the page greys it out) and joins the shared set once it has enough.
+    Also returns the first day each model was scored."""
+    if scored.empty:
+        return scored, {}
+    days = scored.groupby("model")["origin"].nunique()
+    since = {m: o.strftime("%Y-%m-%d") for m, o in scored.groupby("model")["origin"].min().items()}
+    settled = list(days[days >= MIN_LIVE_DAYS].index)
+    key = ["origin", "step"]
+    full = scored[scored["model"].isin(settled)].groupby(key)["model"].nunique() == len(settled)
+    keep = scored.set_index(key).index.isin(full[full].index)
+    return pd.concat([scored[scored["model"].isin(settled) & keep], scored[~scored["model"].isin(settled)]]), since
 
 
 def _points(s: pd.Series) -> list:
@@ -92,7 +112,8 @@ def run_daily(root: Path, models: dict[str, Model] | None = None) -> dict:
 
     on_time = log[~_late(log)]
     scored = on_time.assign(actual=demand.reindex(on_time["time"]).to_numpy()).dropna(subset=["actual"])
-    live = backtest.score(scored).reset_index().to_dict("records") if len(scored) else []
+    shared, since = _shared(scored[scored["model"].isin(list(forecasts))])
+    live = backtest.score(shared).reset_index().to_dict("records") if len(shared) else []
 
     start = origin - pd.Timedelta(days=HISTORY_DAYS)
     end = forecasts[next(iter(forecasts))].index[-1]
@@ -112,7 +133,11 @@ def run_daily(root: Path, models: dict[str, Model] | None = None) -> dict:
                    for name, f in ranges.items()},
         "live_score": live,
         # Each model's live miss as a % of "same day last week", on the same half-hours (see backtest.relative).
-        "live_relative": backtest.relative(scored) if len(scored) else {},
+        "live_relative": backtest.relative(shared) if len(shared) else {},
+        # The first day of the shared scoring window, and the day each model's live record starts.
+        "live_from": shared["origin"].min().strftime("%Y-%m-%d") if len(shared) else None,
+        "live_since": since,
+        "min_live_days": MIN_LIVE_DAYS,
     }
     (root / "latest.json").write_text(json.dumps(latest))
     return latest

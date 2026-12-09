@@ -1,0 +1,237 @@
+accelerate==1.15.0
+    # via chronos-forecasting
+adagio==0.2.6
+    # via fugue
+annotated-doc==0.0.5
+    # via
+    #   fastapi
+    #   typer
+annotated-types==0.8.0
+    # via pydantic
+anyio==4.15.1
+    # via
+    #   httpx
+    #   httpx2
+    #   starlette
+certifi==2026.10.23
+    # via
+    #   httpcore
+    #   httpx
+chronos-forecasting==2.3.2
+    # via vicdemand
+click==8.5.0
+    # via huggingface-hub
+cloudpickle==3.1.2
+    # via statsforecast
+colorama==0.4.6 ; sys_platform == 'win32'
+    # via
+    #   tqdm
+    #   typer
+coreforecast==0.0.19
+    # via statsforecast
+einops==0.8.2
+    # via chronos-forecasting
+fastapi==0.162.0
+    # via vicdemand
+filelock==4.4.1
+    # via
+    #   huggingface-hub
+    #   torch
+formulaic==1.2.2
+    # via statsmodels
+fsspec==2026.9.0
+    # via
+    #   huggingface-hub
+    #   torch
+    #   triad
+fugue==0.9.4
+    # via statsforecast
+h11==0.16.0
+    # via
+    #   httpcore
+    #   httpcore2
+hf-xet==1.7.0 ; platform_machine == 'AMD64' or platform_machine == 'ARM64' or platform_machine == 'aarch64' or platform_machine == 'amd64' or platform_machine == 'arm64' or platform_machine == 'x86_64'
+    # via huggingface-hub
+holidays==0.107
+    # via vicdemand
+httpcore==1.0.9
+    # via httpx
+httpcore2==2.16.0 ; sys_platform != 'emscripten'
+    # via httpx2
+httpx==0.28.1
+    # via vicdemand
+httpx2==2.16.0
+    # via huggingface-hub
+httpx2-jsfetch==1.0 ; sys_platform == 'emscripten'
+    # via httpx2
+huggingface-hub==2.3.0
+    # via
+    #   accelerate
+    #   timestral
+    #   tokenizers
+    #   transformers
+idna==3.20
+    # via
+    #   anyio
+    #   httpx
+    #   httpx2
+interface-meta==2.0.1
+    # via formulaic
+jinja2==3.1.6
+    # via torch
+lightgbm==4.7.0
+    # via vicdemand
+llvmlite==0.50.0
+    # via numba
+markdown-it-py==4.2.0
+    # via rich
+markupsafe==3.0.4
+    # via jinja2
+mdurl==0.1.2
+    # via markdown-it-py
+mpmath==1.3.0
+    # via sympy
+narwhals==2.28.0
+    # via
+    #   formulaic
+    #   lightgbm
+    #   utilsforecast
+networkx==3.7
+    # via torch
+numba==0.68.1
+    # via statsforecast
+numpy==2.5.4
+    # via
+    #   accelerate
+    #   chronos-forecasting
+    #   coreforecast
+    #   formulaic
+    #   lightgbm
+    #   numba
+    #   pandas
+    #   patsy
+    #   scipy
+    #   statsforecast
+    #   statsmodels
+    #   timestral
+    #   transformers
+    #   triad
+    #   utilsforecast
+    #   vicdemand
+opentelemetry-api==1.46.1
+    # via fastapi
+packaging==26.3
+    # via
+    #   accelerate
+    #   huggingface-hub
+    #   patsy
+    #   statsmodels
+    #   transformers
+    #   utilsforecast
+pandas==3.1.0
+    # via
+    #   chronos-forecasting
+    #   formulaic
+    #   statsforecast
+    #   statsmodels
+    #   triad
+    #   utilsforecast
+    #   vicdemand
+patsy==1.0.3
+    # via statsmodels
+psutil==7.2.2
+    # via accelerate
+pyarrow==26.0.0
+    # via
+    #   triad
+    #   vicdemand
+pydantic==2.14.1
+    # via fastapi
+pydantic-core==2.50.1
+    # via pydantic
+pygments==2.21.0
+    # via rich
+python-dateutil==2.9.0.post0
+    # via
+    #   holidays
+    #   pandas
+pyyaml==6.0.3
+    # via
+    #   accelerate
+    #   huggingface-hub
+    #   transformers
+regex==2026.9.29
+    # via transformers
+rich==15.0.0
+    # via typer
+safetensors==0.8.0
+    # via
+    #   accelerate
+    #   timestral
+    #   transformers
+scipy==1.18.1
+    # via
+    #   formulaic
+    #   lightgbm
+    #   statsforecast
+    #   statsmodels
+setuptools==84.2.1
+    # via torch
+shellingham==1.5.4
+    # via typer
+six==1.17.0
+    # via
+    #   python-dateutil
+    #   triad
+starlette==1.10.0
+    # via fastapi
+statsforecast==2.0.1
+    # via vicdemand
+statsmodels==0.15.0
+    # via statsforecast
+sympy==1.14.0
+    # via torch
+threadpoolctl==3.7.0
+    # via statsforecast
+timestral @ git+https://github.com/mistralai/timestral.git@a534bdbd244d64f3d9d743f46c7bf6fc330ed4ff
+    # via vicdemand
+tokenizers==0.23.3
+    # via transformers
+tqdm==4.70.1
+    # via
+    #   huggingface-hub
+    #   statsforecast
+    #   transformers
+transformers==5.21.0
+    # via chronos-forecasting
+triad==1.0.2
+    # via
+    #   adagio
+    #   fugue
+truststore==0.10.5 ; sys_platform != 'emscripten'
+    # via
+    #   httpcore2
+    #   httpx2
+typer==0.27.3
+    # via transformers
+typing-extensions==4.16.0
+    # via
+    #   anyio
+    #   fastapi
+    #   formulaic
+    #   huggingface-hub
+    #   opentelemetry-api
+    #   pydantic
+    #   pydantic-core
+    #   torch
+    #   typing-inspection
+typing-inspection==0.4.4
+    # via
+    #   fastapi
+    #   pydantic
+tzdata==2026.5 ; sys_platform == 'emscripten' or sys_platform == 'win32'
+    # via pandas
+utilsforecast==0.2.17
+    # via statsforecast
+wrapt==2.5.1
+    # via formulaic

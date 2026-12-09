@@ -26,13 +26,22 @@ const STALE_HOURS = 30;
 const LATE_HOURS = 3;
 const MIN_LIVE_DAYS = 7;
 const STORE = "vdf:chart:v1";
+// Short names for the tooltip and the screen-reader readout, where the full labels don't fit.
+const SHORT = { aemo: "AEMO", ensemble: "Average", lightgbm: "LightGBM", chronos2: "Chronos-2", timestral: "Timestral", lstm: "LSTM",
+  mstl: "MSTL + ETS", arima: "MSTL + ARIMA", mean_4w: "4-week average", naive_day: "Yesterday", naive_week: "Last week", actual: "Actual" };
+// Shown next to a model in the backtest table.
+const BACKTEST_NOTES = { timestral: "may have seen this year in training" };
 
 const $ = (id) => document.getElementById(id);
-const parse = (s) => new Date(s + ":00Z");  // NEM time, kept as "UTC" so the browser's own zone never shifts it
-const fmtTime = (d) => d.toLocaleString("en-AU", { timeZone: "UTC", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-const fmtClock = (d) => d.toLocaleTimeString("en-AU", { timeZone: "UTC", hour: "numeric", minute: "2-digit" });
-const fmtWeekday = (d) => d.toLocaleDateString("en-AU", { timeZone: "UTC", weekday: "short" });
-const fmtDay = (d) => d.toLocaleDateString("en-AU", { timeZone: "UTC", weekday: "short", day: "numeric" });
+// The data is in NEM time (AEST, UTC+10 all year). It's parsed as if it were UTC, so the browser's own zone never shifts it,
+// and turned into the real moment (minus 10 hours) only to show it as a Melbourne clock would, daylight saving included.
+const parse = (s) => new Date(s + ":00Z");
+const MELB = { timeZone: "Australia/Melbourne" };
+const real = (d) => new Date(+d - 10 * 36e5);
+const fmtTime = (d) => real(d).toLocaleString("en-AU", { ...MELB, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+const fmtClock = (d) => real(d).toLocaleTimeString("en-AU", { ...MELB, hour: "numeric", minute: "2-digit" });
+const fmtWeekday = (d) => real(d).toLocaleDateString("en-AU", { ...MELB, weekday: "short" });
+const fmtDay = (d) => d.toLocaleDateString("en-AU", { timeZone: "UTC", weekday: "short", day: "numeric" });  // axis ticks sit on NEM midnights
 const fmtDate = (s) => new Date(s + "T00:00Z").toLocaleDateString("en-AU", { timeZone: "UTC", day: "numeric", month: "short", year: "numeric" });
 const isNum = (v) => typeof v === "number" && Number.isFinite(v);
 const fmtMW = (v) => isNum(v) ? `${Math.round(v).toLocaleString("en-AU")} MW` : "–";
@@ -94,9 +103,13 @@ function niceTicks(lo, hi, n = 4) {
 // series: [{name, label, colorVar, points: [[Date, value]], dash, width}]; bands: [{label, colorVar, points: [[Date, low, high]]}]
 function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label }) {
   host.replaceChildren();
+  host._listeners?.abort();  // a redraw (legend toggle, resize) replaces the previous draw's key and focus handlers
+  const { signal } = host._listeners = new AbortController();
   host.tabIndex = 0;
-  host.setAttribute("role", "img");
-  host.setAttribute("aria-label", `${label}. Use the left and right arrow keys to read values.`);
+  // "application" so screen readers pass the arrow keys through to the chart instead of using them to move their cursor.
+  host.setAttribute("role", "application");
+  host.setAttribute("aria-roledescription", "chart");
+  host.setAttribute("aria-label", label);
   const W = host.clientWidth, H = host.clientHeight;
   const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, "aria-hidden": "true" }, host);
   const inView = (p) => p[0] >= x0 && p[0] <= x1;
@@ -122,11 +135,12 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label }) 
   }
   el("line", { class: "now", x1: x(now), x2: x(now), y1: MARGIN.top, y2: H - MARGIN.bottom }, svg);
 
-  for (const band of bands) {  // a soft wash between the low and high edges, under the lines
+  for (const band of bands) {  // a soft wash between the low and high edges, under the lines, with each edge drawn in the model's style
     const pts = band.points.filter(inView);
-    const top = pts.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[2]).toFixed(1)}`).join("");
+    const edge = (k) => pts.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[k]).toFixed(1)}`).join("");
     const bottom = [...pts].reverse().map((p) => `L${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
-    el("path", { class: "band", d: `${top}${bottom}Z`, fill: `var(${band.colorVar})` }, svg);
+    el("path", { class: "band", d: `${edge(2)}${bottom}Z`, fill: `var(${band.colorVar})` }, svg);
+    for (const k of [1, 2]) el("path", { class: "band-edge", d: edge(k), stroke: `var(${band.colorVar})`, "stroke-dasharray": band.dash }, svg);
   }
   for (const s of series) {
     const d = s.points.filter((p) => isNum(p[1]) && inView(p)).map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
@@ -140,6 +154,7 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label }) 
   const tip = $("tooltip");
   let current = null;
   const hide = () => {
+    if (current == null) return;
     current = null; tip.hidden = true; cross.setAttribute("visibility", "hidden");
     dots.forEach((d) => d.setAttribute("visibility", "hidden"));
   };
@@ -148,30 +163,40 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label }) 
     const px = (clientX - box.left) * (W / box.width);
     return new Date(Math.round((+x0 + ((px - MARGIN.left) / (W - MARGIN.left - MARGIN.right)) * (x1 - x0)) / 18e5) * 18e5);
   };
-  const showAt = (t) => {
+  const showAt = (t, { announce = false } = {}) => {
     t = new Date(Math.min(Math.max(+t, +x0), +x1));
     const rows = [];
     series.forEach((s, i) => {
       const p = s.points.find((q) => +q[0] === +t);
       if (!p || !isNum(p[1])) { dots[i].setAttribute("visibility", "hidden"); return; }
       dots[i].setAttribute("cx", x(p[0])); dots[i].setAttribute("cy", y(p[1])); dots[i].setAttribute("visibility", "visible");
-      rows.push([s.colorVar, s.label, fmt(p[1]), false]);
+      rows.push([s.colorVar, SHORT[s.name] ?? s.label, fmt(p[1]), false]);
     });
     for (const band of bands) {
       const b = band.points.find((q) => +q[0] === +t);
-      if (b) rows.push([band.colorVar, band.label, `${fmtMW(b[1])} – ${fmtMW(b[2])}`, true]);
+      if (b) rows.push([band.colorVar, `${band.short} range`, `${fmtMW(b[1])} – ${fmtMW(b[2])}`, true]);
     }
     if (!rows.length) return hide();
     current = t;
     cross.setAttribute("x1", x(t)); cross.setAttribute("x2", x(t)); cross.setAttribute("visibility", "visible");
-    tip.replaceChildren(h("strong", { text: `${fmtTime(t)} AEST` }), ...rows.map(([c, name, v, isBand]) => {
+    tip.replaceChildren(h("strong", { text: fmtTime(t) }), ...rows.map(([c, name, v, isBand]) => {
       const key = h("span", { class: isBand ? "key band-key" : "key" });
       key.style.background = `var(${c})`;
       return h("div", { class: "row" }, key, name, h("span", { class: "val", text: v }));
     }));
+    // The tooltip is hidden from screen readers; a keyboard step reads the same values out through a live region instead.
+    if (announce) $("chart-readout").textContent = `${fmtTime(t)}: ${rows.map(([, name, v]) => `${name} ${v}`).join(", ")}`;
+    // On a narrow screen there's no room beside the point, so the tooltip sits in the page just below the chart being read.
+    const docked = host.clientWidth < 500;
+    tip.classList.toggle("docked", docked);
+    if (docked) {
+      if (tip.previousElementSibling !== host) host.after(tip);
+      tip.hidden = false;
+      return;
+    }
     tip.hidden = false;
     // Sit beside the point, on whichever side has more room, so the tooltip never covers the lines being read.
-    const box = svg.getBoundingClientRect(), panel = tip.parentElement.getBoundingClientRect();
+    const box = svg.getBoundingClientRect(), panel = tip.offsetParent.getBoundingClientRect();
     const cx = box.left - panel.left + x(t) * (box.width / W);
     const left = cx > panel.width / 2 ? cx - tip.offsetWidth - 14 : cx + 14;
     tip.style.left = `${Math.max(8, Math.min(left, panel.width - tip.offsetWidth - 8))}px`;
@@ -181,18 +206,20 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label }) 
   hit.addEventListener("pointerdown", (ev) => showAt(timeAt(ev.clientX)));  // a tap on a phone
   hit.addEventListener("pointerleave", (ev) => { if (ev.pointerType === "mouse") hide(); });  // touch keeps it until a tap elsewhere
   host.addEventListener("keydown", (ev) => {
-    const step = { ArrowLeft: -18e5, ArrowRight: 18e5 }[ev.key];
-    if (step) { ev.preventDefault(); showAt(new Date(+(current ?? now) + (current ? step : 18e5))); }
-    else if (ev.key === "Home") { ev.preventDefault(); showAt(x0); }
-    else if (ev.key === "End") { ev.preventDefault(); showAt(x1); }
+    // Arrows step half an hour, Page Up / Page Down three hours; the first press starts from the forecast start (now).
+    const step = { ArrowLeft: -18e5, ArrowRight: 18e5, PageUp: -108e5, PageDown: 108e5 }[ev.key];
+    const go = (t) => { ev.preventDefault(); showAt(t, { announce: true }); };
+    if (step) go(new Date(+(current ?? now) + step));
+    else if (ev.key === "Home") go(x0);
+    else if (ev.key === "End") go(x1);
     else if (ev.key === "Escape") hide();
-  });
-  host.addEventListener("blur", hide);
-  return { hide, owns: (node) => host.contains(node) };
+  }, { signal });
+  host.addEventListener("blur", hide, { signal });
+  return { hide, owns: (node) => host.contains(node) || tip.contains(node) };
 }
 
 // ---- score tables ----
-function scoreTable(table, scores, models, { relative = {}, minDays = 0, reference = "aemo", caption }) {
+function scoreTable(table, scores, models, { relative = {}, minDays = 0, reference = "aemo", caption, notes = {}, bestTag = "best of mine" }) {
   const label = Object.fromEntries(models.map((m) => [m.name, m.label]));
   const leads = ["today", "tomorrow"];
   const by = {};
@@ -221,11 +248,12 @@ function scoreTable(table, scores, models, { relative = {}, minDays = 0, referen
     const r = by[m];
     const tags = [];
     if (m === reference) tags.push(h("span", { class: "tag", text: "reference" }));
-    if (m === best) tags.push(h("span", { class: "tag best", text: "best of mine" }));
+    if (m === best) tags.push(h("span", { class: "tag best", text: bestTag }));
     if (m !== reference && !enough(m)) tags.push(h("span", { class: "tag", text: "too few days" }));
+    if (notes[m]) tags.push(h("span", { class: "tag note-tag", text: notes[m] }));
     const rel = vsWeek(m);
     body.append(h("tr", { class: [m === best && "best", m === reference && "ref", !enough(m) && "few"].filter(Boolean).join(" ") || null },
-      h("th", { scope: "row" }, label[m] ?? m, ...tags),
+      h("th", { scope: "row" }, h("span", { class: "name", text: label[m] ?? m }), ...tags),
       ...leads.flatMap((l) => [h("td", { text: fmtMW(r[l]?.mae) }), h("td", { class: "pct", text: isNum(r[l]?.mape) ? `${r[l].mape.toFixed(1)}%` : "–" })]),
       h("td", { text: isNum(rel) ? String(Math.round(rel)) : "–" }),
       h("td", { text: String(days(m) || "–") })));
@@ -238,6 +266,8 @@ function updateScrollHints() {
   for (const wrap of document.querySelectorAll(".table-wrap")) {
     const scrolls = wrap.scrollWidth > wrap.clientWidth + 1;
     wrap.classList.toggle("scrolls", scrolls);
+    // Focusable only when there's something to scroll, so keyboard users can scroll it without an extra stop otherwise.
+    if (scrolls) wrap.tabIndex = 0; else wrap.removeAttribute("tabindex");
     const hint = wrap.nextElementSibling;
     if (hint?.classList.contains("scroll-hint")) hint.hidden = !scrolls;
   }
@@ -249,8 +279,16 @@ function fillFigures(bt) {
   const cmp = (a, b) => (bt.comparisons || []).find((c) => c.a === a && c.b === b);
   const range = (m) => (bt.ranges || []).filter((r) => r.model === m);
   const benchmark = Math.min(...["naive_day", "naive_week", "mean_4w"].map((m) => (score(m, "today")?.mae ?? Infinity) + (score(m, "tomorrow")?.mae ?? Infinity)));
+  const avgMape = (m) => isNum(score(m, "today")?.mape) && isNum(score(m, "tomorrow")?.mape) ? (score(m, "today").mape + score(m, "tomorrow").mape) / 2 : Infinity;
+  const month = (m, ym) => (bt.monthly || []).find((r) => r.model === m && r.month === ym)?.mae;
   const figure = {
-    mape: (m, l) => l ? score(m, l)?.mape?.toFixed(1) : (isNum(score(m, "today")?.mape) ? String(Math.round((score(m, "today").mape + score(m, "tomorrow").mape) / 2)) : null),
+    mape: (m, l) => l ? score(m, l)?.mape?.toFixed(1) : (isFinite(avgMape(m)) ? String(Math.round(avgMape(m))) : null),
+    // The best benchmark's average miss: "rules of thumb by about 11% or more".
+    bench: () => { const b = Math.min(...["naive_day", "naive_week", "mean_4w"].map(avgMape)); return isFinite(b) ? String(Math.round(b)) : null; },
+    // How much smaller a's "vs last week" score is than b's, as a percentage.
+    relcut: (a, b) => isNum(bt.relative?.[a]) && isNum(bt.relative?.[b]) ? `${round5(100 * (1 - bt.relative[a] / bt.relative[b]))}%` : null,
+    // How much bigger a's average miss was than b's in one month.
+    mdiff: (a, b, ym) => isNum(month(a, ym)) && isNum(month(b, ym)) ? String(round5(month(a, ym) - month(b, ym))) : null,
     cmp: (a, b, what) => { const c = cmp(a, b); return !c ? null : what === "pct" ? String(round5(c.a_better_pct)) : String(Math.round(c.mw)); },
     range: (m) => { const r = range(m); return r.length ? String(Math.round(r.reduce((t, x) => t + x.inside_pct, 0) / r.length)) : null; },
     cut: (m) => { const t = (score(m, "today")?.mae ?? NaN) + (score(m, "tomorrow")?.mae ?? NaN); return isNum(t) ? `${round5(100 * (1 - t / benchmark))}%` : null; },
@@ -266,7 +304,8 @@ function renderBacktest(bt) {
   backtest = bt;
   $("bt-start").textContent = fmtDate(bt.start);
   $("bt-end").textContent = fmtDate(bt.end);
-  const by = scoreTable($("bt-table"), bt.scores, bt.models, { relative: bt.relative, caption: "Backtest: average miss by model, lower is better" });
+  const by = scoreTable($("bt-table"), bt.scores, bt.models, { relative: bt.relative, notes: BACKTEST_NOTES,
+    caption: "Backtest: average miss by model, lower is better" });
   // Say so when a model was scored on fewer half-hours than the rest (AEMO has a few unpublished runs).
   const n = (m) => (by[m]?.today?.n ?? 0) + (by[m]?.tomorrow?.n ?? 0);
   const most = Math.max(...Object.keys(by).map(n));
@@ -277,11 +316,16 @@ function renderBacktest(bt) {
   fillFigures(bt);
   const notes = Object.entries(RANGE_MODELS).map(([m, short]) => {
     const r = Object.fromEntries((bt.ranges || []).filter((x) => x.model === m).map((x) => [x.lead, x]));
-    return r.today && r.tomorrow ? `${short}'s held the actual demand ${r.today.inside_pct.toFixed(0)}% of the time today and `
-      + `${r.tomorrow.inside_pct.toFixed(0)}% tomorrow, and was ${fmtMW(r.today.width_mw)} wide on average today, ${fmtMW(r.tomorrow.width_mw)} tomorrow.` : null;
+    return r.today && r.tomorrow ? `${short}'s range held the actual demand ${r.today.inside_pct.toFixed(0)}% of the time on same-day forecasts and `
+      + `${r.tomorrow.inside_pct.toFixed(0)}% on next-day ones, and was about ${fmtMW(r.today.width_mw)} wide (${fmtMW(r.tomorrow.width_mw)} next day).` : null;
   }).filter(Boolean);
   if (notes.length) $("range-note").textContent = `Likely ranges: a model's 80% range should hold the actual demand about 80% of the time. ${notes.join(" ")}`;
-  if (bt.run) $("bt-run").textContent = `Run on ${new Date(bt.run.at).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" })} from commit ${bt.run.commit} with: ${bt.run.command}`;
+  const day = (s) => new Date(s).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
+  if (bt.run) {
+    const dates = bt.models.map((m) => m.run?.at).filter(Boolean).sort();
+    $("bt-run").textContent = `Summary rebuilt on ${day(bt.run.at)} from commit ${bt.run.commit} with: ${bt.run.command}.`
+      + (dates.length ? ` Each model's forecasts were made between ${day(dates[0])} and ${day(dates.at(-1))}; the dates and commits are in results/backtest.json.` : "");
+  }
   updateRangeLabels();
   updateScrollHints();
 }
@@ -320,7 +364,7 @@ function summary(series, now) {
   const p = $("summary");
   const at = (pk) => [h("strong", { text: fmtMW(pk[1]) }), ` on ${fmtWeekday(pk[0])} around ${fmtClock(pk[0])}`];
   p.replaceChildren(
-    "Expected peak, from the best of my models: ", ...at(mine[0]), ...(mine[1] ? [", and ", ...at(mine[1])] : []), ".",
+    "Expected peak, in megawatts (MW), from my best model in the backtest (the average of LightGBM and Chronos-2): ", ...at(mine[0]), ...(mine[1] ? [", and ", ...at(mine[1])] : []), ".",
     theirs.length === mine.length ? ` AEMO expects ${theirs.map((t) => fmtMW(t[1])).join(" and ")}.` : "",
     past.length ? ` For scale, the past week ran from ${fmtMW(Math.min(...past.map((q) => q[1])))} to ${fmtMW(Math.max(...past.map((q) => q[1])))}.` : "");
   p.hidden = false;
@@ -329,28 +373,30 @@ function summary(series, now) {
 
 function metaLine(latest, now) {
   const issued = new Date(latest.issued);
-  const made = issued.toLocaleString("en-AU", { timeZone: "Australia/Brisbane", weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
-  const upTo = now.getUTCHours() === 0 && now.getUTCMinutes() === 0 ? `midnight at the start of ${fmtWeekday(now)} ${now.getUTCDate()}` : fmtTime(now);
-  const parts = [`Forecast made ${made} AEST, using data up to ${upTo}.`];
+  const made = issued.toLocaleString("en-AU", { ...MELB, weekday: "short", day: "numeric", month: "short", hour: "numeric", minute: "2-digit" });
+  const parts = [`Forecast made ${made}, using demand data up to ${fmtTime(now)}.`];
   const offsetH = (issued - (now - 10 * 36e5)) / 36e5;  // issued minus origin, with the origin's NEM time turned into real UTC
   if (latest.late || offsetH > LATE_HOURS) parts.push("It was made late, from older data, so it isn't part of the track record.");
   const ageH = (Date.now() - issued) / 36e5;
   $("meta").classList.toggle("warn", ageH > STALE_HOURS);
-  if (ageH > STALE_HOURS) parts.push(`That's ${Math.floor(ageH / 24)} day${ageH >= 48 ? "s" : ""} ago: the nightly run may have failed, so this isn't today's forecast.`);
+  if (ageH > STALE_HOURS) parts.push(`That was ${Math.floor(ageH / 24)} day${ageH >= 48 ? "s" : ""} ago, so the nightly run may have failed and this isn't today's forecast.`);
   $("meta").textContent = parts.join(" ");
 }
 
-function forecastTable(series, now) {
+function forecastTable(series, now, bands = []) {
   const forecasts = series.slice(1);
   const temp = series.temp;
   const times = (forecasts[0]?.points || []).map((p) => p[0]).filter((t) => t > now && t.getUTCMinutes() === 0);
   const val = (s, t) => s.points.find((p) => +p[0] === +t)?.[1];
+  const range = (b, t) => { const p = b.points.find((q) => +q[0] === +t); return p ? `${fmtMW(p[1])} – ${fmtMW(p[2])}` : "–"; };
   $("forecast-table").replaceChildren(
-    h("caption", { class: "sr-only", text: "Hourly forecast of demand by model, with temperature" }),
-    h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Time (AEST)" }), ...forecasts.map((s) => h("th", { scope: "col", text: s.label })),
+    h("caption", { class: "sr-only", text: "Hourly forecast of demand for the models currently shown on the chart, with temperature" }),
+    h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Time (Melbourne)" }), ...forecasts.map((s) => h("th", { scope: "col", text: s.label })),
+      ...bands.map((b) => h("th", { scope: "col", text: `${b.short} 80% range` })),
       h("th", { scope: "col", text: "Temperature" }))),
     h("tbody", {}, ...times.map((t) => h("tr", {}, h("th", { scope: "row", text: fmtTime(t) }),
       ...forecasts.map((s) => h("td", { text: fmtMW(val(s, t)) })),
+      ...bands.map((b) => h("td", { text: range(b, t) })),
       h("td", { text: isNum(val(temp, t)) ? `${val(temp, t).toFixed(1)} °C` : "–" })))));
 }
 
@@ -365,7 +411,7 @@ function renderForecast(latest) {
   const temp = { name: "temp", label: "Temperature", colorVar: "--temp", points: toPts(latest.temp) };
   const x1 = series[1].points.at(-1)[0];
   const bands = Object.entries(RANGE_MODELS).filter(([n]) => latest.ranges?.[n]).map(([n, short]) => ({
-    name: n, short, label: `${short} 80% range`, colorVar: COLOURS[n], points: latest.ranges[n].map(([t, lo, hi]) => [parse(t), lo, hi]) }));
+    name: n, short, label: `${short} 80% range`, colorVar: COLOURS[n], dash: DASHES[n], points: latest.ranges[n].map(([t, lo, hi]) => [parse(t), lo, hi]) }));
 
   const saved = load();
   const state = {
@@ -383,7 +429,9 @@ function renderForecast(latest) {
   // The legend doubles as the show/hide control for each model; the less useful ones sit behind "More models".
   const legend = $("legend");
   const buttons = series.slice(1).map((s) => {
-    const b = h("button", { type: "button", "aria-pressed": String(state.shown.has(s.name)) }, h("span", { class: "tick", "aria-hidden": "true" }), lineKey(s), s.label);
+    // A non-breaking hyphen keeps "Chronos-2" from wrapping a lone "2" onto its own line.
+    const b = h("button", { type: "button", "aria-pressed": String(state.shown.has(s.name)) }, h("span", { class: "tick", "aria-hidden": "true" }), lineKey(s),
+      h("span", { text: s.label.replaceAll("-", "‑") }));
     b.addEventListener("click", () => {
       state.shown.has(s.name) ? state.shown.delete(s.name) : state.shown.add(s.name);
       persist(); sync(); draw();
@@ -428,29 +476,44 @@ function renderForecast(latest) {
     const narrow = $("demand-chart").clientWidth < 500;
     const x0 = narrow ? new Date(+now - 3 * 864e5) : series[0].points[0][0];
     const shown = series.filter((s, i) => i === 0 || state.shown.has(s.name));
+    const shownBands = bands.filter((b) => state.bands.has(b.name));
+    charts.forEach((c) => c.hide());
     charts = [
-      lineChart($("demand-chart"), shown, { x0, x1, now, unit: "MW", fmt: fmtMW, bands: bands.filter((b) => state.bands.has(b.name)),
-        label: takeaway ? `Demand chart. ${takeaway}` : $("demand-chart").dataset.label }),
+      lineChart($("demand-chart"), shown, { x0, x1, now, unit: "MW", fmt: fmtMW, bands: shownBands, label: $("demand-chart").dataset.label }),
       lineChart($("temp-chart"), [temp], { x0, x1, now, unit: "°C", fmt: (v) => `${v.toFixed(1)} °C`, label: $("temp-chart").dataset.label }),
     ];
     const withTemp = Object.assign(shown.slice(), { temp });
-    forecastTable(withTemp, now);
+    forecastTable(withTemp, now, shownBands);
     updateScrollHints();
   };
   draw();
-  // A tap anywhere outside the charts closes the tooltip (on touch screens it otherwise stays put).
+  // A tap anywhere outside the charts closes the tooltip (on touch screens it otherwise stays put), and so does Escape.
   document.addEventListener("pointerdown", (ev) => { if (!charts.some((c) => c.owns(ev.target))) charts.forEach((c) => c.hide()); });
+  document.addEventListener("keydown", (ev) => { if (ev.key === "Escape") charts.forEach((c) => c.hide()); });
   let pending;
   addEventListener("resize", () => { clearTimeout(pending); pending = setTimeout(draw, 150); });
 
   if (latest.live_score?.length) {
-    scoreTable($("live-table"), latest.live_score, latest.models, { relative: latest.live_relative, minDays: MIN_LIVE_DAYS,
+    const minDays = latest.min_live_days ?? MIN_LIVE_DAYS;
+    scoreTable($("live-table"), latest.live_score, latest.models, { relative: latest.live_relative, minDays, bestTag: "best of mine so far",
       caption: "Live track record: average miss by model, lower is better" });
+    if (latest.live_from) $("live-window").textContent = liveWindow(latest, minDays);
     updateScrollHints();
   } else {
     $("live-table").closest(".table-wrap").hidden = true;
     $("live-status").textContent = "Nothing to score yet: the first forecasts are still in the future.";
   }
+}
+
+// Models join the live record on different days, so they're compared on the days they all forecast (see pipeline._shared).
+function liveWindow(latest, minDays) {
+  const label = Object.fromEntries(latest.models.map((m) => [m.name, SHORT[m.name] ?? m.label]));
+  const byDay = {};
+  for (const [m, d] of Object.entries(latest.live_since || {})) (byDay[d] ??= []).push(label[m] ?? m);
+  const days = Object.keys(byDay).sort();
+  const joined = days.slice(1).map((d) => `${byDay[d].join(" and ")} from ${fmtDate(d)}`);
+  return `To keep it fair, models are compared on the same days: from ${fmtDate(latest.live_from)}, when the newest one started`
+    + (joined.length ? ` (${joined.join("; ")})` : "") + `. Models with under ${minDays} days of scores are greyed out and scored on their own days.`;
 }
 
 function showError(e, retry) {
@@ -460,18 +523,24 @@ function showError(e, retry) {
   button.addEventListener("click", retry);
   status.replaceChildren(`The forecast server didn't answer (${e.message}). It may be waking up or down for a moment. `, button);
   $("live-status").textContent = "The live track record comes from the same server, so it's unavailable too.";
+  return button;
 }
 
 async function loadForecast() {
+  // After "Try again" the button disappears, so put focus somewhere sensible rather than letting it drop to the page.
+  const retried = document.activeElement?.classList.contains("retry");
   $("meta").textContent = "Loading the latest forecast…";
   const status = $("chart-status");
   if (status) status.textContent = "Loading…";
+  if (retried) $("meta").focus();
   let latest;
   try {
     // A sleeping server can take a few seconds to wake, so try three times before giving up.
     latest = await fetchJSON(`${API}/forecast`, [0, 2000, 5000]);
   } catch (e) {
-    return showError(e, loadForecast);
+    const button = showError(e, loadForecast);
+    if (retried) button.focus();
+    return;
   }
   renderForecast(latest);
 }

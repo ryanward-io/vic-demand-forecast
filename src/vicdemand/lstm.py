@@ -52,6 +52,9 @@ class LSTM:
     def _arrays(self, demand: pd.Series, weather: pd.DataFrame, origins: pd.DatetimeIndex, horizon: int):
         d = demand.to_numpy() / MW
         pos = demand.index.get_indexer(origins)
+        # A missing origin gives -1, and -1 + offsets would wrap round to the newest data: fail instead.
+        if (pos < WEEK - 1).any():
+            raise ValueError("every origin needs a full week of demand before it")
         past_idx = pos[:, None] + np.arange(-WEEK + 1, 1)  # last 7 days up to and including the origin
         past_t = demand.index[past_idx.ravel()]
         temp, solar = weather["temp"].reindex(past_t).to_numpy() / 10, weather["solar"].reindex(past_t).to_numpy() / 1000
@@ -74,6 +77,7 @@ class LSTM:
         rng = np.random.default_rng(0)
         start = demand.index[0].normalize() + pd.Timedelta(days=29)
         origins = pd.date_range(start, demand.index[-1] - pd.Timedelta(days=2), freq=f"{self.every_hours}h")
+        origins = origins[origins.isin(demand.index)]  # skip any gap in the record
         past, future, base, y = self._arrays(demand, weather, origins, horizon)
         target = torch.tensor(np.nan_to_num((y - base) / MW).astype(np.float32))
         self.net = Seq2Seq(past.shape[-1], future.shape[-1])

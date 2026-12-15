@@ -46,6 +46,23 @@ def test_models_never_read_past_the_origin(series):
         assert f.notna().all() and (f < 1e6).all(), m.name
 
 
+def test_backtest_forecasts_ignore_everything_after_the_origin(series):
+    """The whole harness, training included: scramble demand and actual weather after the origin and every model's
+    forecast must come out exactly the same."""
+    demand, weather = series
+    origin = pd.Timestamp("2026-02-20 00:00")
+    fc = {d: weather + d for d in (1, 2)}
+    rng = np.random.default_rng(1)
+    bad_demand, bad_weather = demand.copy(), weather.copy()
+    after, w_after = bad_demand.index > origin, bad_weather.index > origin
+    bad_demand[after] = rng.uniform(0, 20000, after.sum())
+    bad_weather.loc[w_after, "temp"] = rng.uniform(-40, 60, w_after.sum())
+    for name, m in cheap_models().items():
+        clean = backtest.run([m], demand, weather, "2026-02-20", "2026-02-20", fc).set_index("step")["forecast"]
+        poisoned = backtest.run([m], bad_demand, bad_weather, "2026-02-20", "2026-02-20", fc).set_index("step")["forecast"]
+        np.testing.assert_allclose(poisoned.reindex(clean.index), clean, atol=1e-6, err_msg=name)
+
+
 def test_backtest_uses_forecast_weather_not_actuals(series):
     _, weather = series
     origin = pd.Timestamp("2026-02-01 00:00")

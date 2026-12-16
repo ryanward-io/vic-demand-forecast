@@ -141,13 +141,42 @@ tr.few th, tr.few td { color: var(--muted); }
 .tag { display: inline-block; margin-left: 6px; padding: 0 6px; border: 1px solid currentColor; border-radius: 10px; font-size: 0.75rem;
   font-weight: 600; color: var(--muted); }
 .tag.best { color: var(--accent); }
-#forecast-table th, #forecast-table td { padding: 4px 8px; }
+/* Score tables: a type line under each name, and the average as a bar so the gaps read at a glance. */
+.score tbody th { white-space: normal; min-width: 12em; }
+.score .name { display: block; }
+.score .family { display: block; color: var(--muted); font-size: 0.8rem; font-weight: normal; }
+.score .tag { display: inline-block; margin: 2px 6px 0 0; }
+.score .bar-col { width: 40%; text-align: left; }
+.bar-wrap { display: flex; align-items: center; gap: 8px; width: 100%; }
+.bar-track { flex: 1; min-width: 3em; }
+.bar { display: block; height: 10px; border-radius: 2px; background: var(--accent); opacity: 0.75; }
+.bar-val { flex: none; width: 3.4em; }
+tr.ref .bar { background: var(--reference); opacity: 1; }
+tr.minor th .name, tr.minor td { color: var(--muted); }
+tr.minor .bar { background: var(--muted); opacity: 0.5; }
+.bar-val { font-variant-numeric: tabular-nums; }
+.chart .temp-label { fill: var(--temp); font-weight: 600; }
+.takeaways { margin: 6px 0 0; padding-left: 22px; }
+.takeaways li { margin: 6px 0; }
+.findings strong { font-weight: 600; }
+/* The model notes, grouped by kind. */
+.model-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 8px; }
+.model-group { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 8px 12px; }
+.model-group.ref { border-left-color: var(--reference); background: var(--ref-bg); }
+.model-group.minor { border-left-color: var(--muted); }
+.model-group h3 { margin: 0 0 2px; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); }
+.model-group dl { margin: 0; }
+.model-group dt { font-weight: 600; margin-top: 8px; }
+.model-group dt:first-child { margin-top: 2px; }
+.model-group dd { margin: 2px 0 0; color: var(--muted); font-size: 0.92rem; }
 /* The first column stays put while the rest of a wide table scrolls under it. */
 tbody th, thead th:first-child { position: sticky; left: 0; background: var(--surface); z-index: 1; }
 tr.ref th { background: var(--ref-bg); }
 @media (max-width: 560px) {
   /* Model names wrap, with their tags underneath, so the numbers start on screen. */
-  .score tbody th { white-space: normal; min-width: 8.5em; max-width: 9.5em; }
-  .score .tag { display: table; margin: 2px 0 0; }
+  .score tbody th { min-width: 8em; max-width: 10em; }
+  .score .bar-col { width: 55%; }
+  /* On a phone only the average fits beside the bar; the today and tomorrow figures stay in the table for screen readers. */
+  .score .pct { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); border: 0; }
   th, td { padding: 6px 6px; }
 }

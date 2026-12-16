@@ -17,8 +17,8 @@
   <meta property="og:image:alt" content="Bar chart of each model's average forecast miss over a year: AEMO 4.2%, the best of mine 5.2%, Timestral 5.8%, and the same-as-last-week guess 12.8%.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
-  <link rel="stylesheet" href="assets/app.css?v=202612161200">
-  <script src="assets/app.js?v=202612161200" type="module"></script>
+  <link rel="stylesheet" href="assets/app.css?v=202612161600">
+  <script src="assets/app.js?v=202612161600" type="module"></script>
 </head>
 <body>
   <header class="site">
@@ -37,10 +37,11 @@
       <h2 id="chart-title">Demand, last week and next two days</h2>
       <p class="meta" id="meta" role="status" tabindex="-1">Loading the latest forecast…</p>
       <p class="summary" id="summary" hidden></p>
-      <p class="hint" id="howto" hidden>Black is what Victoria actually used; the other lines are forecasts for the shaded days. Hover or tap to read them,
-        or select the chart and use the arrow keys. Times are Melbourne time. Today's actual demand appears after tonight's run.</p>
+      <p class="hint" id="howto" hidden>Black is what Victoria actually used; the other lines are forecasts for the shaded days, and the band is where
+        Timestral expects demand to land. Under each day is Melbourne's high temperature. Hover or tap to read values, or select the chart and
+        use the arrow keys. Times are Melbourne time.</p>
       <div class="chart" id="demand-chart" aria-describedby="summary"
-        data-label="Demand chart: actual demand for the past week and each model's forecast for the next two days. Use the arrow keys to read values; the same forecast is in the table below.">
+        data-label="Demand chart: actual demand for the past week and each model's forecast for the next two days, with each day's high temperature. Use the arrow keys to read values, including the temperature.">
         <p class="placeholder" id="chart-status">Loading…</p>
       </div>
       <div class="tooltip" id="tooltip" aria-hidden="true" hidden></div>
@@ -52,33 +53,21 @@
           <button type="button" class="link" id="reset">Reset</button>
         </div>
         <div class="ranges" id="range-toggle" role="group" aria-labelledby="range-label" hidden>
-          <span id="range-label">Show the AI models' likely range (it should hold the actual demand 8 times in 10):</span>
+          <span id="range-label" class="sr-only">Likely range</span>
         </div>
       </div>
-      <div id="temp-block" hidden>
-        <h3 class="small-title">Melbourne temperature (°C)</h3>
-        <div class="chart short" id="temp-chart" data-label="Temperature chart: Melbourne temperature, observed then forecast. Use the arrow keys to read values."></div>
-      </div>
-      <details id="forecast-details" hidden>
-        <summary>The forecast as a table</summary>
-        <div class="table-wrap" role="region" aria-label="Hourly forecast table">
-          <table id="forecast-table"></table>
-        </div>
-        <p class="scroll-hint" hidden>Scroll the table sideways for more →</p>
-      </details>
     </section>
 
     <div class="why">
       <section aria-labelledby="why-1">
         <h2 id="why-1">Why forecast demand?</h2>
         <p>Power has to be generated the moment it's used, so the grid needs to know a day or two ahead how much Victoria will want.
-          Guess low and it scrambles for expensive power; guess high and it pays for generators it didn't need. Heat, cold snaps and
-          rooftop solar all move the number.</p>
+          Guess low and it scrambles for expensive power; guess high and it pays for generators it didn't need.</p>
       </section>
       <section aria-labelledby="why-2">
         <h2 id="why-2">What's being tested</h2>
-        <p>Whether off-the-shelf AI forecasters (Amazon's Chronos-2 and Mistral's Timestral), never tuned for Victoria, can match models
-          built for the job, and how close any of them get to AEMO.</p>
+        <p>Can off-the-shelf AI (Amazon's Chronos-2 and Mistral's Timestral) forecast Victoria's demand as well as models trained on its
+          data? And can anything get close to AEMO?</p>
       </section>
     </div>
 
@@ -88,34 +77,39 @@
         each model forecast the next two days using only what was known at midnight, and was then checked against what happened.</p>
       <div class="table-wrap" role="region" aria-label="Backtest scores table"><table id="bt-table" class="score"></table></div>
       <p class="scroll-hint" hidden>Scroll the table sideways for more →</p>
-      <p class="note">Both tables work the same way. They're sorted by "vs last week": each model's miss over the two days, against the lazy guess
-        that this week repeats last week (100). 50 means it missed by half as much. Average miss is how far the forecast was from actual demand,
-        in megawatts (MW) and as a percentage. Lower is better throughout.
-        <span id="bt-gaps"></span></p>
+      <p class="note">"Off by" is how far each forecast was from actual demand, as a percentage, averaged over today (the 24 hours after
+        midnight) and tomorrow. Lower is better. The live table below works the same way. <span id="bt-gaps"></span></p>
 
-      <h3 class="small-title">What it shows</h3>
-      <ul class="findings">
-        <li>AEMO's own forecast is still the one to beat: off by <span data-fig="mape:aemo:today">4.0</span>% today and
+      <h3 class="small-title">Three takeaways</h3>
+      <ol class="takeaways">
+        <li><strong>AEMO's forecast is still the one to beat:</strong> off by <span data-fig="mape:aemo:today">4.0</span>% today and
           <span data-fig="mape:aemo:tomorrow">4.4</span>% tomorrow, against <span data-fig="mape:ensemble:today">4.8</span>% and
-          <span data-fig="mape:ensemble:tomorrow">5.6</span>% for the best of mine, which works from one Melbourne weather point and public data.</li>
-        <li>Weather and calendar matter most. LightGBM and the average roughly halve the benchmarks' error; the LSTM cuts it by about
-          <span data-fig="cut:lstm">a third</span>.</li>
-        <li>Chronos-2 ties with LightGBM, and their average is the best of mine: its average miss is about
-          <span data-fig="cmp:ensemble:lightgbm">19</span> MW smaller than LightGBM's and <span data-fig="cmp:ensemble:chronos2">30</span> MW
-          smaller than Chronos-2's, and it's closer on about <span data-fig="cmp:ensemble:lightgbm:pct">65</span>% and
-          <span data-fig="cmp:ensemble:chronos2:pct">70</span>% of days. I picked the pair before running the backtest, not after seeing the scores.</li>
-        <li>Timestral, Mistral's newer AI model, ties with both and misses about <span data-fig="relcut:timestral:arima">35%</span> less than the
-          classical statistical models. It came out after the backtest year, so it may have seen this data in training; its live record is the fairer test.
-          Its mistakes look a lot like Chronos-2's, so swapping it into the average makes no clear difference. Its range is more honest
-          (held <span data-fig="range:timestral">78</span>% vs <span data-fig="range:chronos2">74</span>%) but wider.</li>
-        <li>Adding weather to a classical model barely helps: MSTL + ARIMA with weather is roughly level with MSTL + ETS without it, and LightGBM
-          misses <span data-fig="cmp:lightgbm:arima">158</span> MW less than ARIMA. The classical models repeat the last few weeks' daily shape and
-          can only nudge it up or down for the weather; LightGBM's decision trees can reshape a day around a hot afternoon. (I set up ARIMA on
-          five weeks of January to August 2025, before the backtest year.)</li>
-        <li>A year's average hides the seasons. Chronos-2 missed by about <span data-fig="mdiff:chronos2:lightgbm:2025-12">120</span> MW more than
-          LightGBM in December, but <span data-fig="mdiff:lightgbm:chronos2:2026-02">50</span> MW less in February.</li>
-        <li id="lstm-finding">The LSTM beats the benchmarks but trails the trees, most of all in winter, which is what I'd expect: on one series of this size, boosted trees usually win.</li>
-      </ul>
+          <span data-fig="mape:ensemble:tomorrow">5.6</span>% for the best of mine.</li>
+        <li><strong>Off-the-shelf AI ties with a model trained on seven years of Victorian data:</strong> Chronos-2 and Timestral both match
+          LightGBM, and none of the three is clearly ahead. Timestral came out after this year, so it may have seen it in training; its live
+          record is the fairer test.</li>
+        <li><strong>Averaging two models beats either alone:</strong> the average of LightGBM and Chronos-2 misses about
+          <span data-fig="cmp:ensemble:lightgbm">19</span> MW less than LightGBM and <span data-fig="cmp:ensemble:chronos2">30</span> MW less than
+          Chronos-2. I picked the pair before running the backtest, not after seeing the scores.</li>
+      </ol>
+
+      <details>
+        <summary>More findings</summary>
+        <ul class="findings">
+          <li><strong>Weather and calendar matter most.</strong> LightGBM and the average roughly halve the rules of thumb's error; the LSTM cuts it
+            by about <span data-fig="cut:lstm">a third</span>.</li>
+          <li><strong>Adding weather to classical statistics barely helps.</strong> Seasonal cycles + weather is roughly level with seasonal cycles
+            alone, and LightGBM misses <span data-fig="cmp:lightgbm:arima">158</span> MW less. The classical models repeat the last few weeks'
+            daily shape and can only nudge it up or down; LightGBM's decision trees can reshape a day around a hot afternoon.
+            (I set up ARIMA on five weeks of January to August 2025, before this year.)</li>
+          <li><strong>A year's average hides the seasons.</strong> Chronos-2 missed by about <span data-fig="mdiff:chronos2:lightgbm:2025-12">120</span> MW
+            more than LightGBM in December, but <span data-fig="mdiff:lightgbm:chronos2:2026-02">50</span> MW less in February.</li>
+          <li><strong>Timestral's mistakes look a lot like Chronos-2's</strong>, so swapping it into the average makes no clear difference.
+            Its likely range is more honest (held <span data-fig="range:timestral">78</span>% vs <span data-fig="range:chronos2">74</span>%) but wider.</li>
+          <li id="lstm-finding"><strong>The LSTM beats the rules of thumb but trails the trees</strong>, most of all in winter, which is what I'd
+            expect: on one series of this size, boosted trees usually win.</li>
+        </ul>
+      </details>
 
       <details>
         <summary>How the backtest works</summary>
@@ -145,35 +139,60 @@
 
     <section class="panel" aria-labelledby="models-title">
       <h2 id="models-title">The models</h2>
-      <p class="meta">From simplest to most complex. The benchmarks and MSTL + ETS look only at past demand; the rest also get the weather forecast and the calendar.</p>
-      <dl class="models">
-        <dt>Same as yesterday · Same day last week · Average of last 4 weeks</dt>
-        <dd>Benchmarks. Anything cleverer has to beat these to be worth running.</dd>
-        <dt>MSTL + ETS</dt>
-        <dd>Classical statistics: split the last 8 weeks into a trend plus daily and weekly cycles, then extend them forward. Demand only, no weather.</dd>
-        <dt>MSTL + ARIMA (weather)</dt>
-        <dd>The same split into daily and weekly cycles, then ARIMA, the classic statistical forecaster, predicts what's left using the weather
-          forecast and holidays. Demand rises in both heat and cold, so it gets heating and cooling temperatures separately.</dd>
-        <dt>LightGBM (calendar + weather)</dt>
-        <dd>Gradient-boosted decision trees, the workhorse of forecasting competitions: hundreds of small if-then rules, learned from 2019 onwards,
-          for how demand shifts with temperature, sunshine, day of week and public holidays.</dd>
-        <dt>LSTM (neural network)</dt>
-        <dd>A small neural network trained from scratch: one part reads the last week, another walks through the next two days using the weather forecast and calendar.</dd>
-        <dt>Chronos-2 (foundation model)</dt>
-        <dd>Amazon's pretrained AI model for time series (2025). I don't train it at all: it reads the last 12 weeks of demand with weather and holidays
-          and forecasts "zero-shot", the way a chatbot answers a question it was never specifically taught. It was pretrained on public data
-          collections, which may include older Australian demand, but not the backtest year.</dd>
-        <dt>Timestral (foundation model)</dt>
-        <dd>Mistral's pretrained AI model for time series (October 2026, the 209-million-parameter version), given exactly the same inputs as Chronos-2.
-          Mistral says it tops the public forecasting benchmarks; this is one series. It came out after the backtest year, so it may have seen
-          this data in training. Its live record is the fairer test.</dd>
-        <dt>Average of LightGBM and Chronos-2</dt>
-        <dd>A simple ensemble: the two make different kinds of mistakes, so their average is often better than either.</dd>
-        <dt>AEMO's own forecast (the reference)</dt>
-        <dd>What the market operator expected: its pre-dispatch forecast from about 11:30 pm for the next 28 hours, then the middle (50%) estimate
-          from its week-ahead ST PASA run of about 10 pm. AEMO has far more to work with (many weather stations, rooftop solar and large-load
-          models, constant updates), so this is the bar to aim at, not a fair fight.</dd>
-      </dl>
+      <p class="meta">Grouped by kind. The rules of thumb and seasonal cycles look only at past demand; the rest also get the weather
+        forecast and the calendar.</p>
+      <div class="model-groups">
+        <section class="model-group ref">
+          <h3>The bar to beat</h3>
+          <dl>
+            <dt>AEMO's own forecast</dt>
+            <dd>What the market operator expected: its pre-dispatch forecast from about 11:30 pm for the next 28 hours, then the middle (50%)
+              estimate from its week-ahead ST PASA run of about 10 pm. AEMO has far more to work with (many weather stations, rooftop solar and
+              large-load models, constant updates), so it's the bar to aim at, not a fair fight.</dd>
+          </dl>
+        </section>
+        <section class="model-group">
+          <h3>Off-the-shelf AI</h3>
+          <dl>
+            <dt>Timestral</dt>
+            <dd>Mistral's pretrained model for time series (October 2026, 209 million parameters). I don't train it at all: it reads the last
+              12 weeks of demand with the weather and holidays and forecasts "zero-shot", the way a chatbot answers a question it was never
+              specifically taught. It came out after the backtest year, so it may have seen that data in training.</dd>
+            <dt>Chronos-2</dt>
+            <dd>Amazon's equivalent (2025), given exactly the same inputs. It was pretrained on public data collections, which may include older
+              Australian demand, but not the backtest year.</dd>
+          </dl>
+        </section>
+        <section class="model-group">
+          <h3>Trained on Victoria's data</h3>
+          <dl>
+            <dt>LightGBM</dt>
+            <dd>Gradient-boosted decision trees, the workhorse of forecasting competitions: hundreds of small if-then rules, learned from 2019
+              onwards, for how demand shifts with temperature, sunshine, day of week and public holidays.</dd>
+            <dt>LSTM</dt>
+            <dd>A small neural network trained from scratch: one part reads the last week, another walks through the next two days using the
+              weather forecast and calendar.</dd>
+            <dt>Average of LightGBM and Chronos-2</dt>
+            <dd>The two make different kinds of mistakes, so their average is often better than either.</dd>
+          </dl>
+        </section>
+        <section class="model-group">
+          <h3>Classical statistics</h3>
+          <dl>
+            <dt>Seasonal cycles (MSTL)</dt>
+            <dd>Splits the last 8 weeks of demand into a trend plus daily and weekly cycles, and extends them forward. No weather.</dd>
+            <dt>Seasonal cycles + weather (ARIMA)</dt>
+            <dd>The same split, then ARIMA, the classic statistical forecaster, predicts what's left from the weather forecast and holidays.</dd>
+          </dl>
+        </section>
+        <section class="model-group minor">
+          <h3>Rules of thumb</h3>
+          <dl>
+            <dt>Same as yesterday · Same day last week · Average of last 4 weeks</dt>
+            <dd>Anything cleverer has to beat these to be worth running.</dd>
+          </dl>
+        </section>
+      </div>
     </section>
 
   </main>

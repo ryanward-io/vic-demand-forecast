@@ -19,16 +19,26 @@ const COLOURS = { aemo: "--reference", ensemble: "--series-1", lightgbm: "--seri
 const DASHES = { aemo: null, ensemble: null, lightgbm: "7 3", chronos2: "2 3", timestral: "10 3 2 3", lstm: "14 4", mstl: "4 2 1 2 1 2", arima: "12 3 3 3",
   mean_4w: "5 4", naive_day: "1.5 3", naive_week: "9 3 1.5 3" };
 const WIDTHS = { ensemble: 3, aemo: 2.5 };
-const SHOWN_BY_DEFAULT = ["aemo", "ensemble", "lightgbm", "chronos2", "timestral"];
-const BEST = "ensemble";  // the best of my models in the backtest, used for the headline numbers
-const RANGE_MODELS = { chronos2: "Chronos-2", timestral: "Timestral" };
+// Few lines by default: the bar to beat (AEMO), the best off-the-shelf AI, the best trained model and the lazy guess.
+// The average sits exactly halfway between LightGBM and Chronos-2, so it adds a line without adding much to read.
+const SHOWN_BY_DEFAULT = ["aemo", "timestral", "lightgbm", "naive_week"];
+// Only Timestral's range is drawn: its 80% range held the actual about 78% of the time over the past year.
+const RANGE_MODELS = { timestral: "Timestral" };
 const STALE_HOURS = 30;
 const LATE_HOURS = 3;
 const MIN_LIVE_DAYS = 7;
-const STORE = "vdf:chart:v1";
+const STORE = "vdf:chart:v2";  // v2: new default lines and range, so old saved choices don't hide them
 // Short names for the tooltip and the screen-reader readout, where the full labels don't fit.
 const SHORT = { aemo: "AEMO", ensemble: "Average", lightgbm: "LightGBM", chronos2: "Chronos-2", timestral: "Timestral", lstm: "LSTM",
-  mstl: "MSTL + ETS", arima: "MSTL + ARIMA", mean_4w: "4-week average", naive_day: "Yesterday", naive_week: "Last week", actual: "Actual" };
+  mstl: "Seasonal cycles", arima: "Cycles + weather", mean_4w: "4-week average", naive_day: "Yesterday", naive_week: "Last week", actual: "Actual" };
+// Plain names: what kind of model each is now shows separately (FAMILY in the tables, groups in the model notes).
+const NAMES = { lightgbm: "LightGBM", timestral: "Timestral", chronos2: "Chronos-2", lstm: "LSTM",
+  mstl: "Seasonal cycles (MSTL)", arima: "Seasonal cycles + weather (ARIMA)" };
+const nameOf = (m) => NAMES[m.name] ?? m.label;
+// What kind of model each is, shown under its name in the score tables.
+const FAMILY = { aemo: "The grid operator's own", timestral: "Off-the-shelf AI", chronos2: "Off-the-shelf AI", ensemble: "Average of two models",
+  lightgbm: "Machine learning, trained on Victoria", lstm: "Neural network, trained on Victoria", arima: "Classical statistics", mstl: "Classical statistics",
+  mean_4w: "Rule of thumb", naive_day: "Rule of thumb", naive_week: "Rule of thumb" };
 // Shown next to a model in the backtest table.
 const BACKTEST_NOTES = { timestral: "may have seen this year in training" };
 
@@ -101,7 +111,7 @@ function niceTicks(lo, hi, n = 4) {
 
 // ---- charts ----
 // series: [{name, label, colorVar, points: [[Date, value]], dash, width}]; bands: [{label, colorVar, points: [[Date, low, high]]}]
-function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label }) {
+function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label, temp = null }) {
   host.replaceChildren();
   host._listeners?.abort();  // a redraw (legend toggle, resize) replaces the previous draw's key and focus handlers
   const { signal } = host._listeners = new AbortController();
@@ -111,6 +121,7 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label }) 
   host.setAttribute("aria-roledescription", "chart");
   host.setAttribute("aria-label", label);
   const W = host.clientWidth, H = host.clientHeight;
+  const mb = temp ? 36 : MARGIN.bottom;  // room for a second row of labels: each day's high temperature
   const svg = el("svg", { viewBox: `0 0 ${W} ${H}`, "aria-hidden": "true" }, host);
   const inView = (p) => p[0] >= x0 && p[0] <= x1;
   const vals = series.flatMap((s) => s.points.filter(inView).map((p) => p[1]))
@@ -119,9 +130,9 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label }) 
   const pad = (hi - lo) * 0.08; lo -= pad; hi += pad;
   const ticks = niceTicks(lo, hi);
   const x = (d) => MARGIN.left + ((d - x0) / (x1 - x0)) * (W - MARGIN.left - MARGIN.right);
-  const y = (v) => H - MARGIN.bottom - ((v - lo) / (hi - lo)) * (H - MARGIN.top - MARGIN.bottom);
+  const y = (v) => H - mb - ((v - lo) / (hi - lo)) * (H - MARGIN.top - mb);
 
-  el("rect", { class: "future", x: x(now), y: MARGIN.top, width: x(x1) - x(now), height: H - MARGIN.top - MARGIN.bottom }, svg);
+  el("rect", { class: "future", x: x(now), y: MARGIN.top, width: x(x1) - x(now), height: H - MARGIN.top - mb }, svg);
   el("text", { class: "axis-label", x: MARGIN.left - 6, y: 12, "text-anchor": "end" }, svg).textContent = unit;
   el("text", { class: "axis-label", x: x(now) + 6, y: 12 }, svg).textContent = "Forecast →";
   for (const t of ticks) {
@@ -129,11 +140,15 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label }) 
     el("text", { x: MARGIN.left - 6, y: y(t) + 4, "text-anchor": "end" }, svg).textContent = t.toLocaleString("en-AU");
   }
   const dayMs = 864e5, every = (W - MARGIN.left) / ((x1 - x0) / dayMs) < 60 ? 2 : 1;
-  for (let d = new Date(Math.ceil(x0 / dayMs) * dayMs), i = 0; d <= x1; d = new Date(+d + dayMs), i++) {
-    if (i % every) continue;
-    el("text", { x: x(d), y: H - 6, "text-anchor": "middle" }, svg).textContent = fmtDay(d);
+  // Each day is labelled at its midday, with Melbourne's high temperature for that day underneath (observed, then forecast).
+  for (let d = new Date(Math.floor(x0 / dayMs) * dayMs), i = 0; d < x1; d = new Date(+d + dayMs), i++) {
+    const mid = new Date(+d + dayMs / 2);
+    if (i % every || mid < x0 || mid > x1) continue;
+    el("text", { x: x(mid), y: H - (temp ? 20 : 6), "text-anchor": "middle" }, svg).textContent = fmtDay(d);
+    const day = temp?.filter((p) => +p[0] > +d && +p[0] <= +d + dayMs && isNum(p[1])) ?? [];
+    if (day.length) el("text", { class: "temp-label", x: x(mid), y: H - 5, "text-anchor": "middle" }, svg).textContent = `${Math.round(Math.max(...day.map((p) => p[1])))}°`;
   }
-  el("line", { class: "now", x1: x(now), x2: x(now), y1: MARGIN.top, y2: H - MARGIN.bottom }, svg);
+  el("line", { class: "now", x1: x(now), x2: x(now), y1: MARGIN.top, y2: H - mb }, svg);
 
   for (const band of bands) {  // a soft wash between the low and high edges, under the lines, with each edge drawn in the model's style
     const pts = band.points.filter(inView);
@@ -148,7 +163,7 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label }) 
   }
 
   // Reading values: a crosshair, dots and a tooltip at one half-hour, driven by mouse, touch or the arrow keys.
-  const cross = el("line", { class: "cross", y1: MARGIN.top, y2: H - MARGIN.bottom, visibility: "hidden" }, svg);
+  const cross = el("line", { class: "cross", y1: MARGIN.top, y2: H - mb, visibility: "hidden" }, svg);
   const dots = series.map((s) => el("circle", { class: "dot", r: 4, fill: `var(${s.colorVar})`, visibility: "hidden" }, svg));
   const hit = el("rect", { class: "hit", x: MARGIN.left, y: 0, width: W - MARGIN.left - MARGIN.right, height: H, fill: "transparent" }, svg);
   const tip = $("tooltip");
@@ -176,6 +191,8 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label }) 
       const b = band.points.find((q) => +q[0] === +t);
       if (b) rows.push([band.colorVar, `${band.short} range`, `${fmtMW(b[1])} – ${fmtMW(b[2])}`, true]);
     }
+    const tp = temp?.find((q) => +q[0] === +t);
+    if (tp && isNum(tp[1])) rows.push(["--temp", "Temperature", `${tp[1].toFixed(1)} °C`, false]);
     if (!rows.length) return hide();
     current = t;
     cross.setAttribute("x1", x(t)); cross.setAttribute("x2", x(t)); cross.setAttribute("visibility", "visible");
@@ -219,46 +236,44 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label }) 
 }
 
 // ---- score tables ----
-function scoreTable(table, scores, models, { relative = {}, minDays = 0, reference = "aemo", caption, notes = {} }) {
-  const label = Object.fromEntries(models.map((m) => [m.name, m.label]));
-  const leads = ["today", "tomorrow"];
+function scoreTable(table, scores, models, { minDays = 0, reference = "aemo", caption, notes = {} }) {
+  const label = Object.fromEntries(models.map((m) => [m.name, nameOf(m)]));
   const by = {};
   for (const s of scores) (by[s.model] ??= {})[s.lead] = s;
-  const total = (m) => isNum(by[m]?.today?.mae) && isNum(by[m]?.tomorrow?.mae) ? by[m].today.mae + by[m].tomorrow.mae : Infinity;
+  // One number per model: the average miss as a % of demand over the two days. The table is sorted by it.
+  const avg = (m) => isNum(by[m]?.today?.mape) && isNum(by[m]?.tomorrow?.mape) ? (by[m].today.mape + by[m].tomorrow.mape) / 2 : Infinity;
   const days = (m) => by[m]?.today?.days ?? 0;
   const enough = (m) => days(m) >= minDays;
-  // Fallback when the data has no paired ratio: total miss relative to "same day last week".
-  const lazy = total("naive_week");
-  const vsWeek = (m) => isNum(relative[m]) ? relative[m] : (isNum(lazy) && isFinite(total(m)) ? (100 * total(m)) / lazy : null);
-  // Sorted by the "vs last week" column, the one number per model the reader can see, so the order never looks wrong.
-  const rank = (m) => vsWeek(m) ?? Infinity;
   const names = models.map((m) => m.name).filter((m) => by[m]);
-  const ours = names.filter((m) => m !== reference && enough(m)).sort((a, b) => rank(a) - rank(b));
-  const few = names.filter((m) => m !== reference && !enough(m)).sort((a, b) => rank(a) - rank(b));
+  const ours = names.filter((m) => m !== reference && enough(m)).sort((a, b) => avg(a) - avg(b));
+  const few = names.filter((m) => m !== reference && !enough(m)).sort((a, b) => avg(a) - avg(b));
   const order = [...(by[reference] ? [reference] : []), ...ours, ...few];
   const best = ours[0];
+  const widest = Math.max(...order.map(avg).filter(isFinite));
+  const pct = (v) => isNum(v) ? `${v.toFixed(1)}%` : "–";
 
   table.replaceChildren(
     h("caption", { class: "sr-only", text: caption }),
     h("thead", {}, h("tr", {},
       h("th", { scope: "col", text: "Model" }),
-      h("th", { scope: "col", text: "vs last week" }),
-      ...leads.flatMap((l) => [h("th", { scope: "col", text: `Average miss ${l}` }), h("th", { scope: "col", class: "pct", text: `% ${l}` })]),
-      h("th", { scope: "col", text: "Days" }))));
+      h("th", { scope: "col", class: "bar-col", text: "Off by, on average" }),
+      h("th", { scope: "col", class: "pct", text: "Today" }),
+      h("th", { scope: "col", class: "pct", text: "Tomorrow" }))));
   const body = h("tbody");
   for (const m of order) {
     const r = by[m];
     const tags = [];
-    if (m === reference) tags.push(h("span", { class: "tag", text: "reference" }));
     if (m === best) tags.push(h("span", { class: "tag best", text: "best of mine" }));
     if (m !== reference && !enough(m)) tags.push(h("span", { class: "tag", text: "too few days" }));
     if (notes[m]) tags.push(h("span", { class: "tag note-tag", text: notes[m] }));
-    const rel = vsWeek(m);
-    body.append(h("tr", { class: [m === best && "best", m === reference && "ref", !enough(m) && "few"].filter(Boolean).join(" ") || null },
-      h("th", { scope: "row" }, h("span", { class: "name", text: label[m] ?? m }), ...tags),
-      h("td", { text: isNum(rel) ? String(Math.round(rel)) : "–" }),
-      ...leads.flatMap((l) => [h("td", { text: fmtMW(r[l]?.mae) }), h("td", { class: "pct", text: isNum(r[l]?.mape) ? `${r[l].mape.toFixed(1)}%` : "–" })]),
-      h("td", { text: String(days(m) || "–") })));
+    const bar = h("span", { class: "bar", "aria-hidden": "true" });
+    if (isFinite(avg(m))) bar.style.width = `${(100 * avg(m)) / widest}%`;
+    const cls = [m === best && "best", m === reference && "ref", !enough(m) && "few", FAMILY[m] === "Rule of thumb" && "minor"].filter(Boolean).join(" ");
+    body.append(h("tr", { class: cls || null },
+      h("th", { scope: "row" }, h("span", { class: "name", text: label[m] ?? m }), h("span", { class: "family", text: FAMILY[m] ?? "" }), ...tags),
+      h("td", { class: "bar-col" }, h("span", { class: "bar-wrap" }, h("span", { class: "bar-track" }, bar), h("span", { class: "bar-val", text: pct(avg(m)) }))),
+      h("td", { class: "pct", text: pct(r.today?.mape) }),
+      h("td", { class: "pct", text: pct(r.tomorrow?.mape) })));
   }
   table.append(body);
   return by;
@@ -306,7 +321,7 @@ function renderBacktest(bt) {
   backtest = bt;
   $("bt-start").textContent = fmtDate(bt.start);
   $("bt-end").textContent = fmtDate(bt.end);
-  const by = scoreTable($("bt-table"), bt.scores, bt.models, { relative: bt.relative, notes: BACKTEST_NOTES,
+  const by = scoreTable($("bt-table"), bt.scores, bt.models, { notes: BACKTEST_NOTES,
     caption: "Past year: average miss by model, lower is better" });
   // Say so when a model was scored on fewer half-hours than the rest (AEMO has a few unpublished runs).
   const n = (m) => (by[m]?.today?.n ?? 0) + (by[m]?.tomorrow?.n ?? 0);
@@ -340,7 +355,7 @@ function rangeHeld(m) {
 function updateRangeLabels() {
   for (const span of document.querySelectorAll("[data-range-label]")) {
     const m = span.dataset.rangeLabel, held = rangeHeld(m);
-    span.textContent = held == null ? RANGE_MODELS[m] : `${RANGE_MODELS[m]} (held ${held}% in the backtest)`;
+    span.textContent = held == null ? `${RANGE_MODELS[m]}'s likely range` : `${RANGE_MODELS[m]}'s likely range (held the actual ${held}% of the time over the past year)`;
   }
 }
 
@@ -357,17 +372,17 @@ function peaks(points, origin) {
 }
 
 function summary(series, now) {
-  const best = series.find((s) => s.name === BEST) || series.find((s) => s.name === "lightgbm");
-  const aemo = series.find((s) => s.name === "aemo");
+  // The two forecasts worth quoting: AEMO's, and Timestral's (the closest of mine to AEMO so far).
+  const aemo = series.find((s) => s.name === "aemo"), ai = series.find((s) => s.name === "timestral");
+  const lead = aemo || ai;
+  if (!lead) return null;
   const past = series[0].points.filter((p) => isNum(p[1]));
-  if (!best) return null;
-  const mine = peaks(best.points, now);
-  const theirs = aemo ? peaks(aemo.points, now) : [];
-  const p = $("summary");
   const at = (pk) => [h("strong", { text: fmtMW(pk[1]) }), ` on ${fmtWeekday(pk[0])} around ${fmtClock(pk[0])}`];
+  const theirs = peaks(lead.points, now), mine = ai && aemo ? peaks(ai.points, now) : [];
+  const p = $("summary");
   p.replaceChildren(
-    "Expected peak, in megawatts (MW), from my best model in the backtest (the average of LightGBM and Chronos-2): ", ...at(mine[0]), ...(mine[1] ? [", and ", ...at(mine[1])] : []), ".",
-    theirs.length === mine.length ? ` AEMO expects ${theirs.map((t) => fmtMW(t[1])).join(" and ")}.` : "",
+    `${aemo ? "AEMO" : "Timestral"} expects demand to peak at `, ...at(theirs[0]), ...(theirs[1] ? [", then ", ...at(theirs[1])] : []), ".",
+    mine.length === theirs.length ? ` Timestral expects ${mine.map((t) => fmtMW(t[1])).join(" and ")}.` : "",
     past.length ? ` For scale, the past week ran from ${fmtMW(Math.min(...past.map((q) => q[1])))} to ${fmtMW(Math.max(...past.map((q) => q[1])))}.` : "");
   p.hidden = false;
   return p.textContent;
@@ -385,32 +400,15 @@ function metaLine(latest, now) {
   $("meta").textContent = parts.join(" ");
 }
 
-function forecastTable(series, now, bands = []) {
-  const forecasts = series.slice(1);
-  const temp = series.temp;
-  const times = (forecasts[0]?.points || []).map((p) => p[0]).filter((t) => t > now && t.getUTCMinutes() === 0);
-  const val = (s, t) => s.points.find((p) => +p[0] === +t)?.[1];
-  const range = (b, t) => { const p = b.points.find((q) => +q[0] === +t); return p ? `${fmtMW(p[1])} – ${fmtMW(p[2])}` : "–"; };
-  $("forecast-table").replaceChildren(
-    h("caption", { class: "sr-only", text: "Hourly forecast of demand for the models currently shown on the chart, with temperature" }),
-    h("thead", {}, h("tr", {}, h("th", { scope: "col", text: "Time (Melbourne)" }), ...forecasts.map((s) => h("th", { scope: "col", text: s.label })),
-      ...bands.map((b) => h("th", { scope: "col", text: `${b.short} 80% range` })),
-      h("th", { scope: "col", text: "Temperature" }))),
-    h("tbody", {}, ...times.map((t) => h("tr", {}, h("th", { scope: "row", text: fmtTime(t) }),
-      ...forecasts.map((s) => h("td", { text: fmtMW(val(s, t)) })),
-      ...bands.map((b) => h("td", { text: range(b, t) })),
-      h("td", { text: isNum(val(temp, t)) ? `${val(temp, t).toFixed(1)} °C` : "–" })))));
-}
-
 function renderForecast(latest) {
   const toPts = (a) => a.map(([t, v]) => [parse(t), v]);
   const now = parse(latest.origin);
   const labels = Object.fromEntries(latest.models.map((m) => [m.name, m.label]));
   const series = [{ name: "actual", label: "Actual", colorVar: "--actual", points: toPts(latest.actual), width: 2 }];
   for (const name of Object.keys(COLOURS).filter((n) => latest.forecasts[n])) {
-    series.push({ name, label: labels[name] ?? name, colorVar: COLOURS[name], points: toPts(latest.forecasts[name]), dash: DASHES[name], width: WIDTHS[name] });
+    series.push({ name, label: NAMES[name] ?? labels[name] ?? name, colorVar: COLOURS[name], points: toPts(latest.forecasts[name]), dash: DASHES[name], width: WIDTHS[name] });
   }
-  const temp = { name: "temp", label: "Temperature", colorVar: "--temp", points: toPts(latest.temp) };
+  const temp = { points: toPts(latest.temp) };
   const x1 = series[1].points.at(-1)[0];
   const bands = Object.entries(RANGE_MODELS).filter(([n]) => latest.ranges?.[n]).map(([n, short]) => ({
     name: n, short, label: `${short} 80% range`, colorVar: COLOURS[n], dash: DASHES[n], points: latest.ranges[n].map(([t, lo, hi]) => [parse(t), lo, hi]) }));
@@ -418,7 +416,7 @@ function renderForecast(latest) {
   const saved = load();
   const state = {
     shown: new Set(saved?.shown?.filter((n) => series.some((s) => s.name === n)) ?? SHOWN_BY_DEFAULT),
-    bands: new Set(saved?.bands ?? []),
+    bands: new Set(saved?.bands ?? Object.keys(RANGE_MODELS)),
     more: false,
   };
   const persist = () => save({ shown: [...state.shown], bands: [...state.bands] });
@@ -426,7 +424,7 @@ function renderForecast(latest) {
   metaLine(latest, now);
   const takeaway = summary(series, now);
   $("chart-status")?.remove();
-  for (const id of ["howto", "controls", "temp-block", "forecast-details"]) $(id).hidden = false;
+  for (const id of ["howto", "controls"]) $(id).hidden = false;
 
   // The legend doubles as the show/hide control for each model; the less useful ones sit behind "More models".
   const legend = $("legend");
@@ -445,7 +443,7 @@ function renderForecast(latest) {
   more.hidden = !buttons.some(([s]) => !SHOWN_BY_DEFAULT.includes(s.name));
   more.onclick = () => { state.more = !state.more; sync(); };
   $("reset").onclick = () => {
-    state.shown = new Set(SHOWN_BY_DEFAULT); state.bands.clear(); state.more = false;
+    state.shown = new Set(SHOWN_BY_DEFAULT); state.bands = new Set(Object.keys(RANGE_MODELS)); state.more = false;
     save(null); sync(); draw();
   };
   function sync() {
@@ -458,7 +456,7 @@ function renderForecast(latest) {
     for (const input of $("range-toggle").querySelectorAll("input")) input.checked = state.bands.has(input.dataset.band);
   }
 
-  // Optional likely ranges (the foundation models' 10-90% quantiles), off by default.
+  // Timestral's likely range (its 10-90% quantiles), on by default.
   const toggle = $("range-toggle");
   toggle.querySelectorAll("label").forEach((l) => l.remove());
   if (bands.length) {
@@ -480,13 +478,8 @@ function renderForecast(latest) {
     const shown = series.filter((s, i) => i === 0 || state.shown.has(s.name));
     const shownBands = bands.filter((b) => state.bands.has(b.name));
     charts.forEach((c) => c.hide());
-    charts = [
-      lineChart($("demand-chart"), shown, { x0, x1, now, unit: "MW", fmt: fmtMW, bands: shownBands, label: $("demand-chart").dataset.label }),
-      lineChart($("temp-chart"), [temp], { x0, x1, now, unit: "°C", fmt: (v) => `${v.toFixed(1)} °C`, label: $("temp-chart").dataset.label }),
-    ];
-    const withTemp = Object.assign(shown.slice(), { temp });
-    forecastTable(withTemp, now, shownBands);
-    updateScrollHints();
+    charts = [lineChart($("demand-chart"), shown, { x0, x1, now, unit: "MW", fmt: fmtMW, bands: shownBands, label: $("demand-chart").dataset.label,
+      temp: temp.points })];
   };
   draw();
   // A tap anywhere outside the charts closes the tooltip (on touch screens it otherwise stays put), and so does Escape.
@@ -497,7 +490,7 @@ function renderForecast(latest) {
 
   if (latest.live_score?.length) {
     const minDays = latest.min_live_days ?? MIN_LIVE_DAYS;
-    const by = scoreTable($("live-table"), latest.live_score, latest.models, { relative: latest.live_relative, minDays,
+    const by = scoreTable($("live-table"), latest.live_score, latest.models, { minDays,
       caption: "Live: average miss by model, lower is better" });
     if (latest.live_from) {
       $("live-from").textContent = fmtDate(latest.live_from);

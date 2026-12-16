@@ -161,6 +161,11 @@ tr.minor .bar { background: var(--muted); opacity: 0.5; }
 .findings strong { font-weight: 600; }
 /* The model notes, grouped by kind. */
 .model-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; margin-top: 8px; }
+/* The live section's conclusion: a card of its own, so the so-what stands out from the table notes. */
+.so-what { margin-top: 16px; border: 1px solid var(--border); border-left: 4px solid var(--accent); border-radius: 6px; padding: 10px 14px; }
+.so-what h3 { margin: 0 0 4px; font-size: 1rem; }
+.so-what p { margin: 6px 0; }
+.so-what .bottom-line { font-weight: 600; margin-top: 10px; }
 .model-group { border: 1px solid var(--border); border-left: 3px solid var(--accent); border-radius: 6px; padding: 8px 12px; }
 .model-group.ref { border-left-color: var(--reference); background: var(--ref-bg); }
 .model-group.minor { border-left-color: var(--muted); }

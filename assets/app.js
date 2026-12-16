@@ -19,8 +19,9 @@ const COLOURS = { aemo: "--reference", lightgbm: "--series-2", chronos2: "--seri
 const DASHES = { aemo: null, lightgbm: "7 3", chronos2: "2 3", timestral: "10 3 2 3", lstm: "14 4", mstl: "4 2 1 2 1 2", arima: "12 3 3 3",
   mean_4w: "5 4", naive_day: "1.5 3", naive_week: "9 3 1.5 3" };
 const WIDTHS = { aemo: 2.5 };
-// The pipeline still runs an average of LightGBM and Chronos-2, but the page leaves it out to keep the comparison simple.
-const HIDDEN = new Set(["ensemble"]);
+// Left off the tables and chart: the average of LightGBM and Chronos-2 (still run, mentioned under More findings, but kept off to keep the
+// comparison simple) and the backtest-only LightGBM without weather (quoted in the weather takeaway).
+const HIDDEN = new Set(["ensemble", "lightgbm_noweather"]);
 // Few lines by default: the bar to beat (AEMO), the best off-the-shelf AI, the best trained model and the lazy guess.
 const SHOWN_BY_DEFAULT = ["aemo", "timestral", "lightgbm", "naive_week"];
 // Only Timestral's range is drawn: its 80% range held the actual about 78% of the time over the past year.
@@ -31,7 +32,8 @@ const MIN_LIVE_DAYS = 7;
 const STORE = "vdf:chart:v2";  // v2: new default lines and range, so old saved choices don't hide them
 // Short names for the tooltip and the screen-reader readout, where the full labels don't fit.
 const SHORT = { aemo: "AEMO", lightgbm: "LightGBM", chronos2: "Chronos-2", timestral: "Timestral", lstm: "LSTM",
-  mstl: "Seasonal cycles", arima: "Cycles + weather", mean_4w: "4-week average", naive_day: "Yesterday", naive_week: "Last week", actual: "Actual" };
+  mstl: "Seasonal cycles", arima: "Seasonal cycles + weather", mean_4w: "Average of last 4 weeks", naive_day: "Same as yesterday",
+  naive_week: "Same day last week", actual: "Actual" };
 // Plain names: what kind of model each is now shows separately (FAMILY in the tables, groups in the model notes).
 const NAMES = { lightgbm: "LightGBM", timestral: "Timestral", chronos2: "Chronos-2", lstm: "LSTM",
   mstl: "Seasonal cycles (MSTL)", arima: "Seasonal cycles + weather (ARIMA)" };
@@ -144,19 +146,19 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label, te
   // Each day is labelled at its midday, with Melbourne's high temperature for that day underneath (observed, then forecast).
   for (let d = new Date(Math.floor(x0 / dayMs) * dayMs), i = 0; d < x1; d = new Date(+d + dayMs), i++) {
     const mid = new Date(+d + dayMs / 2);
-    if (i % every || mid < x0 || mid > x1) continue;
+    if ((i % every && mid < now) || mid < x0 || mid > x1) continue;  // forecast days are always labelled
     el("text", { x: x(mid), y: H - (temp ? 20 : 6), "text-anchor": "middle" }, svg).textContent = fmtDay(d);
     const day = temp?.filter((p) => +p[0] > +d && +p[0] <= +d + dayMs && isNum(p[1])) ?? [];
     if (day.length) el("text", { class: "temp-label", x: x(mid), y: H - 5, "text-anchor": "middle" }, svg).textContent = `${Math.round(Math.max(...day.map((p) => p[1])))}°`;
   }
   el("line", { class: "now", x1: x(now), x2: x(now), y1: MARGIN.top, y2: H - mb }, svg);
 
-  for (const band of bands) {  // a soft wash between the low and high edges, under the lines, with each edge drawn in the model's style
+  for (const band of bands) {  // a soft wash between the low and high edges, under the lines, with thin solid edges so they don't look like forecasts
     const pts = band.points.filter(inView);
     const edge = (k) => pts.map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[k]).toFixed(1)}`).join("");
     const bottom = [...pts].reverse().map((p) => `L${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
     el("path", { class: "band", d: `${edge(2)}${bottom}Z`, fill: `var(${band.colorVar})` }, svg);
-    for (const k of [1, 2]) el("path", { class: "band-edge", d: edge(k), stroke: `var(${band.colorVar})`, "stroke-dasharray": band.dash }, svg);
+    for (const k of [1, 2]) el("path", { class: "band-edge", d: edge(k), stroke: `var(${band.colorVar})` }, svg);
   }
   for (const s of series) {
     const d = s.points.filter((p) => isNum(p[1]) && inView(p)).map((p, i) => `${i ? "L" : "M"}${x(p[0]).toFixed(1)},${y(p[1]).toFixed(1)}`).join("");
@@ -203,7 +205,7 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label, te
       return h("div", { class: "row" }, key, name, h("span", { class: "val", text: v }));
     }));
     // The tooltip is hidden from screen readers; a keyboard step reads the same values out through a live region instead.
-    if (announce) $("chart-readout").textContent = `${fmtTime(t)}: ${rows.map(([, name, v]) => `${name} ${v}`).join(", ")}`;
+    if (announce) $("chart-readout").textContent = `${fmtTime(t)}: ${rows.map(([, name, v]) => `${name} ${v.replace(" – ", " to ")}`).join(", ")}`;
     // On a narrow screen there's no room beside the point, so the tooltip sits in the page just below the chart being read.
     const docked = host.clientWidth < 500;
     tip.classList.toggle("docked", docked);
@@ -260,13 +262,14 @@ function scoreTable(table, scores, models, { minDays = 0, reference = "aemo", ca
     h("thead", {}, h("tr", {},
       h("th", { scope: "col", text: "Model" }),
       h("th", { scope: "col", class: "bar-col", text: "Off by, on average" }),
-      h("th", { scope: "col", class: "pct", text: "Today" }),
-      h("th", { scope: "col", class: "pct", text: "Tomorrow" }))));
+      h("th", { scope: "col", class: "pct", text: "Same day" }),
+      h("th", { scope: "col", class: "pct", text: "Next day" }))));
   const body = h("tbody");
   for (const m of order) {
     const r = by[m];
     const tags = [];
-    if (m === best) tags.push(h("span", { class: "tag best", text: "best of mine" }));
+    if (m === reference) tags.push(h("span", { class: "tag", text: "reference, not ranked" }));
+    if (m === best) tags.push(h("span", { class: "tag best", text: "best of the nine" }));
     if (m !== reference && !enough(m)) tags.push(h("span", { class: "tag", text: "too few days" }));
     if (notes[m]) tags.push(h("span", { class: "tag note-tag", text: notes[m] }));
     const bar = h("span", { class: "bar", "aria-hidden": "true" });
@@ -302,6 +305,7 @@ function fillFigures(bt) {
   const avgMape = (m) => isNum(score(m, "today")?.mape) && isNum(score(m, "tomorrow")?.mape) ? (score(m, "today").mape + score(m, "tomorrow").mape) / 2 : Infinity;
   const month = (m, ym) => (bt.monthly || []).find((r) => r.model === m && r.month === ym)?.mae;
   const figure = {
+    avg: (m) => isFinite(avgMape(m)) ? avgMape(m).toFixed(1) : null,
     mape: (m, l) => l ? score(m, l)?.mape?.toFixed(1) : (isFinite(avgMape(m)) ? String(Math.round(avgMape(m))) : null),
     // The best benchmark's average miss: "rules of thumb by about 11% or more".
     bench: () => { const b = Math.min(...["naive_day", "naive_week", "mean_4w"].map(avgMape)); return isFinite(b) ? String(Math.round(b)) : null; },
@@ -343,7 +347,7 @@ function renderBacktest(bt) {
   const day = (s) => new Date(s).toLocaleDateString("en-AU", { day: "numeric", month: "short", year: "numeric" });
   if (bt.run) {
     const dates = bt.models.map((m) => m.run?.at).filter(Boolean).sort();
-    $("bt-run").textContent = `Summary rebuilt on ${day(bt.run.at)} from commit ${bt.run.commit} with: ${bt.run.command}.`
+    $("bt-run").textContent = `Summary rebuilt on ${day(bt.run.at)} from commit ${bt.run.commit}; the README says how to rerun it.`
       + (dates.length ? ` Each model's forecasts were made between ${day(dates[0])} and ${day(dates.at(-1))}; the dates and commits are in results/backtest.json.` : "");
   }
   updateRangeLabels();
@@ -358,7 +362,7 @@ function rangeHeld(m) {
 function updateRangeLabels() {
   for (const span of document.querySelectorAll("[data-range-label]")) {
     const m = span.dataset.rangeLabel, held = rangeHeld(m);
-    span.textContent = held == null ? `${RANGE_MODELS[m]}'s likely range` : `${RANGE_MODELS[m]}'s likely range (held the actual ${held}% of the time over the past year)`;
+    span.textContent = held == null ? `${RANGE_MODELS[m]}'s likely range` : `${RANGE_MODELS[m]}'s likely range (held actual demand ${held}% of the time over the past year)`;
   }
 }
 
@@ -374,7 +378,7 @@ function peaks(points, origin) {
   return out;
 }
 
-function summary(series, now) {
+function summary(series, now, temp) {
   // The two forecasts worth quoting: AEMO's, and Timestral's (the closest of mine to AEMO so far).
   const aemo = series.find((s) => s.name === "aemo"), ai = series.find((s) => s.name === "timestral");
   const lead = aemo || ai;
@@ -386,9 +390,19 @@ function summary(series, now) {
   p.replaceChildren(
     `${aemo ? "AEMO" : "Timestral"} expects demand to peak at `, ...at(theirs[0]), ...(theirs[1] ? [", then ", ...at(theirs[1])] : []), ".",
     mine.length === theirs.length ? ` Timestral expects ${mine.map((t) => fmtMW(t[1])).join(" and ")}.` : "",
+    highs(temp, now),
     past.length ? ` For scale, the past week ran from ${fmtMW(Math.min(...past.map((q) => q[1])))} to ${fmtMW(Math.max(...past.map((q) => q[1])))}.` : "");
   p.hidden = false;
   return p.textContent;
+}
+
+// "Melbourne's high is forecast at 25° on Wed and 28° on Thu.", for anyone who can't read the labels under the chart.
+function highs(temp, now) {
+  const days = [0, 1].map((d) => {
+    const start = +now + d * 864e5, pts = temp.filter((p) => isNum(p[1]) && +p[0] > start && +p[0] <= start + 864e5);
+    return pts.length ? `${Math.round(Math.max(...pts.map((p) => p[1])))}° on ${fmtWeekday(new Date(start + 36e5))}` : null;
+  }).filter(Boolean);
+  return days.length ? ` Melbourne's high is forecast at ${days.join(" and ")}.` : "";
 }
 
 function metaLine(latest, now) {
@@ -425,7 +439,7 @@ function renderForecast(latest) {
   const persist = () => save({ shown: [...state.shown], bands: [...state.bands] });
 
   metaLine(latest, now);
-  const takeaway = summary(series, now);
+  const takeaway = summary(series, now, temp.points);
   $("chart-status")?.remove();
   for (const id of ["howto", "controls"]) $(id).hidden = false;
 
@@ -434,7 +448,7 @@ function renderForecast(latest) {
   const buttons = series.slice(1).map((s) => {
     // A non-breaking hyphen keeps "Chronos-2" from wrapping a lone "2" onto its own line.
     const b = h("button", { type: "button", "aria-pressed": String(state.shown.has(s.name)) }, h("span", { class: "tick", "aria-hidden": "true" }), lineKey(s),
-      h("span", { text: s.label.replaceAll("-", "‑") }));
+      h("span", {}, ...s.label.split(/(\S*-\S*)/).filter(Boolean).map((w) => w.includes("-") ? h("span", { class: "nowrap", text: w }) : w)));
     b.addEventListener("click", () => {
       state.shown.has(s.name) ? state.shown.delete(s.name) : state.shown.add(s.name);
       persist(); sync(); draw();
@@ -448,6 +462,7 @@ function renderForecast(latest) {
   $("reset").onclick = () => {
     state.shown = new Set(SHOWN_BY_DEFAULT); state.bands = new Set(Object.keys(RANGE_MODELS)); state.more = false;
     save(null); sync(); draw();
+    $("chart-readout").textContent = "Chart reset to the default models.";
   };
   function sync() {
     for (const [s, li, b] of buttons) {
@@ -455,7 +470,6 @@ function renderForecast(latest) {
       li.hidden = !state.more && !SHOWN_BY_DEFAULT.includes(s.name) && !state.shown.has(s.name);
     }
     more.textContent = state.more ? "Fewer models" : "More models";
-    more.setAttribute("aria-expanded", String(state.more));
     for (const input of $("range-toggle").querySelectorAll("input")) input.checked = state.bands.has(input.dataset.band);
   }
 
@@ -475,9 +489,9 @@ function renderForecast(latest) {
 
   let charts = [];
   const draw = () => {
-    // On a phone, show three days of history so the forecast gets more of the width.
+    // A few days of history, so the forecast gets a fair share of the width (three on a phone, four otherwise).
     const narrow = $("demand-chart").clientWidth < 500;
-    const x0 = narrow ? new Date(+now - 3 * 864e5) : series[0].points[0][0];
+    const x0 = new Date(+now - (narrow ? 3 : 4) * 864e5);
     const shown = series.filter((s, i) => i === 0 || state.shown.has(s.name));
     const shownBands = bands.filter((b) => state.bands.has(b.name));
     charts.forEach((c) => c.hide());
@@ -524,7 +538,9 @@ function showError(e, retry) {
   const status = $("chart-status") || $("demand-chart").appendChild(h("p", { class: "placeholder", id: "chart-status" }));
   const button = h("button", { type: "button", class: "retry", text: "Try again" });
   button.addEventListener("click", retry);
-  status.replaceChildren(`The forecast server didn't answer (${e.message}). It may be waking up or down for a moment. `, button);
+  status.replaceChildren("The forecast server didn't answer. It may be waking up or down for a moment. ", button);
+  console.warn(e);
+  $("so-what-live").hidden = true;  // it describes the live record, which can't be shown
   $("live-status").textContent = "The live track record comes from the same server, so it's unavailable too.";
   return button;
 }
@@ -545,6 +561,7 @@ async function loadForecast() {
     if (retried) button.focus();
     return;
   }
+  $("so-what-live").hidden = false;
   renderForecast(latest);
 }
 

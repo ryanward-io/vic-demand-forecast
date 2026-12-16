@@ -35,8 +35,9 @@ def download_weights():
     from huggingface_hub import snapshot_download
 
     # Into $HF_HOME, where from_pretrained looks.
-    snapshot_download("amazon/chronos-2")
-    snapshot_download("mistralai/Timestral-209M")  # Modified MIT licence, (c) 2026 Mistral AI
+    # Pinned to the exact revisions the backtest used, so a change on the Hub can't silently swap the models.
+    snapshot_download("amazon/chronos-2", revision="29ec3766d36d6f73f0696f85560a422f50e8498c")
+    snapshot_download("mistralai/Timestral-209M", revision="9874d252ab0aae16f7f7c999f98f98d6ad7d8365")  # Modified MIT licence, (c) 2026 Mistral AI
 
 
 # The nightly job runs the models. PyTorch comes from its CPU-only index (no 2 GB of CUDA libraries: we don't use a GPU),

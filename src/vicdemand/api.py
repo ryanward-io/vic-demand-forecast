@@ -50,8 +50,4 @@ def create_app(root: Path, allow_local: bool = False, refresh: Callable[[], None
             raise HTTPException(503, "No forecast yet: the daily job hasn't run.")
         return JSONResponse(body, headers=CACHE_HEADERS)
 
-    @app.get("/health")
-    def health():
-        return {"ok": True}
-
     return app

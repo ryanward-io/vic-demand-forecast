@@ -20,10 +20,12 @@ from pathlib import Path
 
 import pandas as pd
 
-from vicdemand import backtest, data
-from vicdemand.models import ENSEMBLES, all_models, ensemble
+from vicdemand import backtest, data, features
+from vicdemand.models import ENSEMBLES, LightGBM, all_models, ensemble
 
-MODELS = all_models()
+# Backtest-only variants that answer one question each; the nightly job doesn't run them and the page doesn't list them.
+ABLATIONS = {"lightgbm_noweather": LightGBM(name="lightgbm_noweather", label="LightGBM without weather", drop=tuple(features.WEATHER))}
+MODELS = all_models() | ABLATIONS
 p = argparse.ArgumentParser()
 first_of_month = pd.Timestamp(date.today().replace(day=1))
 p.add_argument("--start", default=str((first_of_month - pd.DateOffset(years=1)).date()))
@@ -61,7 +63,8 @@ print(ranges.to_string())
 alt = ensemble(results, "ensemble_timestral", ["lightgbm", "timestral"]) if {"lightgbm", "timestral"} <= set(results["model"]) else None
 pool = pd.concat([results, alt]) if alt is not None else results
 pairs = [("ensemble", "lightgbm"), ("ensemble", "chronos2"), ("aemo", "ensemble"), ("chronos2", "lightgbm"),
-         ("timestral", "chronos2"), ("lightgbm", "timestral"), ("ensemble_timestral", "ensemble"), ("lightgbm", "lstm"), ("arima", "mstl"), ("lightgbm", "arima")]
+         ("timestral", "chronos2"), ("lightgbm", "timestral"), ("ensemble_timestral", "ensemble"), ("lightgbm", "lstm"), ("arima", "mstl"), ("lightgbm", "arima"),
+         ("aemo", "lightgbm"), ("aemo", "timestral"), ("aemo", "chronos2"), ("lightgbm", "lightgbm_noweather")]
 comparisons = [backtest.compare(pool, a, b) for a, b in pairs if {a, b} <= set(pool["model"])]
 for c in comparisons:
     print(c)

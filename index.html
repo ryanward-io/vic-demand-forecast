@@ -5,20 +5,20 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://ryanward-io--vic-demand-forecast.us-east.modal.run; object-src 'none'; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="strict-origin-when-cross-origin">
-  <title>Victorian electricity demand forecast: ten models vs AEMO</title>
-  <meta name="description" content="Ten models, from rules of thumb to Mistral's Timestral, forecast Victoria's electricity demand every night. A year of results shows how close each gets to AEMO, which runs the grid.">
+  <title>Victorian electricity demand forecast: nine models vs AEMO</title>
+  <meta name="description" content="Can off-the-shelf AI forecast Victoria's electricity demand as well as the grid operator? Nine models, scored every night against AEMO's own forecast.">
   <meta property="og:type" content="website">
-  <meta property="og:title" content="Victorian electricity demand forecast: ten models vs AEMO">
-  <meta property="og:description" content="Ten models, from rules of thumb to Mistral's Timestral, forecast Victoria's electricity demand every night. A year of results shows how close each gets to AEMO, which runs the grid.">
+  <meta property="og:title" content="Victorian electricity demand forecast: nine models vs AEMO">
+  <meta property="og:description" content="Can off-the-shelf AI forecast Victoria's electricity demand as well as the grid operator? Nine models, scored every night against AEMO's own forecast.">
   <meta property="og:url" content="https://ryanward.dev/vic-demand-forecast/">
   <meta property="og:image" content="https://ryanward.dev/vic-demand-forecast/assets/og-results.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
-  <meta property="og:image:alt" content="Bar chart of each model's average forecast miss over a year: AEMO 4.2%, the best of mine (LightGBM) 5.6%, Timestral 5.8%, and the same-as-last-week guess 12.8%.">
+  <meta property="og:image:alt" content="Bar chart of each model's average forecast miss over a year: AEMO 4.2%, my best single model (LightGBM) 5.6%, Timestral 5.8%, and the same-day-last-week guess 12.8%.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
-  <link rel="stylesheet" href="assets/app.css?v=202612162200">
-  <script src="assets/app.js?v=202612162200" type="module"></script>
+  <link rel="stylesheet" href="assets/app.css?v=202612171000">
+  <script src="assets/app.js?v=202612171000" type="module"></script>
 </head>
 <body>
   <header class="site">
@@ -27,21 +27,23 @@
 
   <main>
     <h1>Victorian electricity demand forecast</h1>
-    <p class="lede">Every night, nine models forecast Victoria's electricity demand for the next 48 hours, from rules of thumb to off-the-shelf AI.
-      Each is scored against what actually happened, and against AEMO (the Australian Energy Market Operator, which runs the grid).</p>
+    <p class="lede">Can off-the-shelf AI forecast Victoria's electricity demand as well as the people who run the grid? Every night, nine
+      models, from rules of thumb to off-the-shelf AI, forecast the next 48 hours. Each is scored against what actually happened, and against
+      AEMO (the Australian Energy Market Operator, which runs the grid).</p>
     <p class="short"><strong>Short version:</strong> over the past year AEMO was off by about <span data-fig="mape:aemo">4</span>% on average,
-      the best of mine by about <span data-fig="mape:lightgbm">6</span>%, and rules of thumb by <span data-fig="bench">11</span>% or more.
-      Off-the-shelf AI from Amazon (Chronos-2) and Mistral (Timestral) ties with a model trained on seven years of Victorian data.</p>
+      my best single model by about <span data-fig="mape:lightgbm">6</span>%, and rules of thumb by <span data-fig="bench">11</span>% or more.
+      Off-the-shelf AI from Amazon (Chronos-2) and Mistral (Timestral) does as well as a model trained on seven years of Victorian data.
+      In the first weeks live, Timestral drew level with AEMO, though mostly because AEMO had a harder month than usual.</p>
 
     <section class="panel" aria-labelledby="chart-title">
-      <h2 id="chart-title">Demand, last week and next two days</h2>
+      <h2 id="chart-title">Demand, the past few days and the next two</h2>
       <p class="meta" id="meta" role="status" tabindex="-1">Loading the latest forecast…</p>
       <p class="summary" id="summary" hidden></p>
-      <p class="hint" id="howto" hidden>Black is what Victoria actually used; the other lines are forecasts for the shaded days, and the band is where
+      <p class="hint" id="howto" hidden>The line marked Actual is what Victoria used; the other lines are forecasts for the shaded days, and the band is where
         Timestral expects demand to land. Under each day is Melbourne's high temperature. Hover or tap to read values, or select the chart and
         use the arrow keys. Times are Melbourne time.</p>
       <div class="chart" id="demand-chart" aria-describedby="summary"
-        data-label="Demand chart: actual demand for the past week and each model's forecast for the next two days, with each day's high temperature. Use the arrow keys to read values, including the temperature.">
+        data-label="Demand chart: actual demand for the past few days and each model's forecast for the next two days, with each day's high temperature. Use the arrow keys to read values, including the temperature.">
         <p class="placeholder" id="chart-status">Loading…</p>
       </div>
       <div class="tooltip" id="tooltip" aria-hidden="true" hidden></div>
@@ -49,7 +51,7 @@
       <div class="controls" id="controls" hidden>
         <ul class="legend" id="legend" aria-label="Models: select one to show or hide it"></ul>
         <div class="legend-actions">
-          <button type="button" class="link" id="more" aria-expanded="false" aria-controls="legend">More models</button>
+          <button type="button" class="link" id="more" aria-controls="legend">More models</button>
           <button type="button" class="link" id="reset">Reset</button>
         </div>
         <div class="ranges" id="range-toggle" role="group" aria-labelledby="range-label" hidden>
@@ -66,8 +68,8 @@
       </section>
       <section aria-labelledby="why-2">
         <h2 id="why-2">What's being tested</h2>
-        <p>Can off-the-shelf AI (Amazon's Chronos-2 and Mistral's Timestral) forecast Victoria's demand as well as models trained on its
-          data? And can anything get close to AEMO?</p>
+        <p>Whether AI used straight off the shelf (Amazon's Chronos-2 and Mistral's Timestral), with no training on Victoria's data, can
+          match models I trained on seven years of it. And whether anything gets close to AEMO.</p>
       </section>
     </div>
 
@@ -77,34 +79,39 @@
         each model forecast the next two days using only what was known at midnight, and was then checked against what happened.</p>
       <div class="table-wrap" role="region" aria-label="Backtest scores table"><table id="bt-table" class="score"></table></div>
       <p class="scroll-hint" hidden>Scroll the table sideways for more →</p>
-      <p class="note">"Off by" is how far each forecast was from actual demand, as a percentage, averaged over today (the 24 hours after
-        midnight) and tomorrow. Lower is better. The live table below works the same way. <span id="bt-gaps"></span></p>
+      <p class="note">"Off by" is how far each forecast was from actual demand, as a percentage, averaged over the same day (the 24 hours after
+        midnight) and the next day. Lower is better. The live table below works the same way. <span id="bt-gaps"></span></p>
 
       <h3 class="small-title">Three takeaways</h3>
       <ol class="takeaways">
-        <li><strong>AEMO's forecast is still the one to beat:</strong> off by <span data-fig="mape:aemo:today">4.0</span>% today and
-          <span data-fig="mape:aemo:tomorrow">4.4</span>% tomorrow, against <span data-fig="mape:lightgbm:today">5.4</span>% and
-          <span data-fig="mape:lightgbm:tomorrow">5.7</span>% for the best of mine, LightGBM.</li>
+        <li><strong>AEMO's forecast is still the one to beat:</strong> off by <span data-fig="mape:aemo:today">4.0</span>% on the same day
+          and <span data-fig="mape:aemo:tomorrow">4.4</span>% on the next, against <span data-fig="mape:lightgbm:today">5.4</span>% and
+          <span data-fig="mape:lightgbm:tomorrow">5.7</span>% for my best single model, LightGBM. That's about
+          <span data-fig="cmp:aemo:lightgbm">70</span> MW closer in an average half-hour.</li>
         <li><strong>Off-the-shelf AI ties with a model trained on seven years of Victorian data:</strong> Chronos-2 and Timestral both match
-          LightGBM, and none of the three is clearly ahead. Timestral came out after this year, so it may have seen it in training; its live
-          record is the fairer test.</li>
-        <li><strong>Weather only helps if the model can use it:</strong> adding the weather forecast to classical statistics barely changes
-          their score, while LightGBM, given the same forecast, misses <span data-fig="cmp:lightgbm:arima">158</span> MW less. The classical
-          models repeat the last few weeks' daily shape and can only nudge it up or down; LightGBM's decision trees can reshape a day around a
-          hot afternoon.</li>
+          LightGBM, and none of the three is clearly ahead. Timestral came out after the backtest year, so it may have seen
+          that data in training. Its live record is the fairer test.</li>
+        <li><strong>Weather does a lot of the work, if the model can use it:</strong> take the weather forecast away from LightGBM and it goes
+          from <span data-fig="avg:lightgbm">5.6</span>% off to <span data-fig="avg:lightgbm_noweather">9.2</span>%, as bad as the classical
+          models. But giving those models the weather barely helps them (<span data-fig="avg:mstl">9.7</span>% to
+          <span data-fig="avg:arima">9.2</span>%). They repeat the last few weeks' daily shape and can only nudge it up or down; LightGBM's
+          decision trees can reshape a day around a hot afternoon.</li>
       </ol>
 
       <details>
         <summary>More findings</summary>
         <ul class="findings">
-          <li><strong>The models trained on Victoria cut the rules of thumb's error a lot:</strong> LightGBM by about
-            <span data-fig="cut:lightgbm">45%</span>, and the LSTM by about <span data-fig="cut:lstm">35%</span>.</li>
+          <li><strong>Training on Victoria's data pays off.</strong> LightGBM's error is about <span data-fig="cut:lightgbm">45%</span> lower
+            than the rules of thumb's, and the LSTM's about <span data-fig="cut:lstm">35%</span> lower.</li>
           <li><strong>A year's average hides the seasons.</strong> Chronos-2 missed by about <span data-fig="mdiff:chronos2:lightgbm:2025-12">120</span> MW
             more than LightGBM in December, but <span data-fig="mdiff:lightgbm:chronos2:2026-02">50</span> MW less in February.</li>
-          <li><strong>Timestral's likely range is more honest than Chronos-2's:</strong> it held the actual
-            <span data-fig="range:timestral">78</span>% of the time against <span data-fig="range:chronos2">74</span>%, but it's wider.</li>
-          <li id="lstm-finding"><strong>The LSTM beats the rules of thumb but trails the trees</strong>, most of all in winter, which is what I'd
-            expect: on one series of this size, boosted trees usually win.</li>
+          <li><strong>Timestral's likely range is better calibrated than Chronos-2's.</strong> Both aim to hold actual demand 80% of the time;
+            Timestral's did <span data-fig="range:timestral">78</span>% against <span data-fig="range:chronos2">74</span>%, but it's wider.</li>
+          <li id="lstm-finding"><strong>The LSTM beats the rules of thumb but trails the trees.</strong> It's furthest behind in winter, which is
+            what I'd expect: on one series of this size, boosted trees usually win.</li>
+          <li><strong>An average of LightGBM and Chronos-2 did better still.</strong> Over the past year it missed about
+            <span data-fig="cmp:ensemble:lightgbm">19</span> MW less than LightGBM alone. I still run it, but I've left it off the page to keep
+            the comparison simple.</li>
         </ul>
       </details>
 
@@ -123,8 +130,8 @@
     </section>
 
     <section class="panel" aria-labelledby="live-title">
-      <h2 id="live-title">Since <span id="live-from">18 Nov 2026</span>, live</h2>
-      <p class="meta">Every night at 1 am each model forecasts the next two days, and the forecast is logged before any of it happens.
+      <h2 id="live-title">Live since <span id="live-from">18 Nov 2026</span></h2>
+      <p class="meta">Every night at 1 am AEST (2 am in Melbourne's summer) each model forecasts the next two days, and the forecast is logged before any of it happens.
         It's scored once the actual demand is in, with every model scored on the same <span id="live-days">days</span>.</p>
       <div class="table-wrap" role="region" aria-label="Live scores table"><table id="live-table" class="score"></table></div>
       <p class="scroll-hint" hidden>Scroll the table sideways for more →</p>
@@ -135,24 +142,26 @@
 
     <section class="panel so-what" aria-labelledby="so-what-title">
       <h2 id="so-what-title">So what?</h2>
-      <p>The two tests disagree, which is tricky but not impossible to explain.</p>
-      <p><strong>The past year has AEMO clearly ahead.</strong> It's the bigger test, so for now it's the more reliable one.</p>
-      <p><strong>Live, Timestral drew level with AEMO</strong> over its first four weeks (18 Nov to 15 Dec), on days no model could have
-        seen in training. That's big, but four weeks is short and the order still changes week to week.</p>
-      <p class="bottom-line">For now, it's safe to say Timestral is a serious contender, and worth testing in any forecasting project.</p>
+      <p>The two tests disagree.</p>
+      <p><strong>The past year has AEMO clearly ahead,</strong> about <span data-fig="cmp:aemo:lightgbm">70</span> MW closer in an average
+        half-hour than my best single model. It's the bigger test, so for now it's the more reliable one.</p>
+      <p id="so-what-live"><strong>Live, from 18 Nov to 15 Dec, Timestral was level with AEMO</strong> and LightGBM not far behind, on days
+        no model could have seen in training. But that's mostly AEMO having a harder month than usual: over the same weeks last year it was
+        clearly ahead, and Timestral did about as well then as it did live. Four weeks is short, and the order still changes week to week.</p>
+      <p class="bottom-line">My take: Timestral is worth a look for anyone forecasting demand. I'll know more in a few months.</p>
     </section>
 
     <section class="panel" aria-labelledby="models-title">
       <h2 id="models-title">The models</h2>
-      <p class="meta">Grouped by kind. The rules of thumb and seasonal cycles look only at past demand; the rest also get the weather
-        forecast and the calendar.</p>
+      <p class="meta">Grouped by kind. The rules of thumb and plain seasonal cycles (MSTL) look only at past demand; the rest also get
+        the weather forecast and the calendar.</p>
       <div class="model-groups">
         <section class="model-group ref">
           <h3>The bar to beat</h3>
           <dl>
             <dt>AEMO's own forecast</dt>
-            <dd>What the market operator expected: its pre-dispatch forecast from about 11:30 pm for the next 28 hours, then the middle (50%)
-              estimate from its week-ahead ST PASA run of about 10 pm. AEMO has far more to work with (many weather stations, rooftop solar and
+            <dd>What the market operator expected: its pre-dispatch forecast from about 11:30 pm AEST for the next 28 hours, then the middle (50%)
+              estimate from its week-ahead ST PASA run of about 10 pm AEST. AEMO has far more to work with (many weather stations, rooftop solar and
               large-load models, constant updates), so it's the bar to aim at, not a fair fight.</dd>
           </dl>
         </section>
@@ -185,7 +194,7 @@
             <dt>Seasonal cycles (MSTL)</dt>
             <dd>Splits the last 8 weeks of demand into a trend plus daily and weekly cycles, and extends them forward. No weather.</dd>
             <dt>Seasonal cycles + weather (ARIMA)</dt>
-            <dd>The same split, then ARIMA, the classic statistical forecaster, predicts what's left from the weather forecast and holidays. I set it up on January to August 2025, before the year replayed above.</dd>
+            <dd>The same split, then ARIMA, the classic statistical forecaster, predicts what's left from the weather forecast and holidays. I tuned its settings on January to August 2025, before the year replayed above.</dd>
           </dl>
         </section>
         <section class="model-group minor">
@@ -204,7 +213,7 @@
     <p>Demand and AEMO's forecasts: <a href="https://aemo.com.au/energy-systems/electricity/national-electricity-market-nem/data-nem/aggregated-data">AEMO aggregated price and demand data</a>
       and <a href="https://nemweb.com.au/Reports/">NEMWEB</a> pre-dispatch and ST PASA reports, region VIC1, © AEMO, used under
       <a href="https://www.aemo.com.au/privacy-and-legal-notices/copyright-permissions">AEMO's copyright permissions</a>. This is an independent project; AEMO has not reviewed or endorsed it.</p>
-    <p>Weather: <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), including
+    <p>Weather: <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a> (<a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a>), interpolated to half-hours, including
       ERA5 reanalysis (contains modified Copernicus Climate Change Service information). Foundation models:
       <a href="https://huggingface.co/amazon/chronos-2">Chronos-2</a> by Amazon (Apache 2.0) and
       <a href="https://huggingface.co/mistralai/Timestral-209M">Timestral-209M</a>, © 2026 Mistral AI

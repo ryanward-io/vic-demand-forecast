@@ -231,3 +231,19 @@ def test_modal_requirements_match_the_lock_file(name, args):
     out = subprocess.run(["uv", "export", "--frozen", "--no-hashes", "--no-emit-project", "--no-header", *args],
                          capture_output=True, text=True, cwd=root, check=True).stdout
     assert out == (root / "requirements" / f"{name}.txt").read_text(), f"refresh requirements/{name}.txt (see modal_app.py)"
+
+
+def test_lightgbm_without_weather_ignores_the_weather(series):
+    from vicdemand import features
+
+    demand, weather = series
+    origin = demand.index[-2 * DAY - 1].normalize()
+    rng = np.random.default_rng(2)
+    scrambled = weather.assign(temp=rng.uniform(-40, 60, len(weather)), solar=rng.uniform(0, 1000, len(weather)))
+    m = LightGBM(rounds=20, drop=tuple(features.WEATHER)).fit(demand[demand.index <= origin], weather)
+    a = m.forecast(demand[demand.index <= origin], weather, origin, 2 * DAY)
+    b = m.forecast(demand[demand.index <= origin], scrambled, origin, 2 * DAY)
+    np.testing.assert_allclose(a, b)
+    # and the training data can't sneak it in either
+    m2 = LightGBM(rounds=20, drop=tuple(features.WEATHER)).fit(demand[demand.index <= origin], scrambled)
+    np.testing.assert_allclose(m2.forecast(demand[demand.index <= origin], weather, origin, 2 * DAY), a)

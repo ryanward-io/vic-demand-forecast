@@ -162,6 +162,7 @@ class LightGBM:
         "feature_fraction": 0.8, "bagging_fraction": 0.8, "bagging_freq": 1, "verbose": -1, "seed": 0,
     })
     rounds: int = 600
+    drop: tuple = ()  # features to leave out, e.g. features.WEATHER for the backtest's "without weather" run
     booster: object = None
 
     def fit(self, demand, weather):
@@ -169,14 +170,14 @@ class LightGBM:
 
         # Every midnight with a full 4 weeks of history behind it and 2 days of actuals after it.
         origins = pd.date_range(demand.index[0].normalize() + pd.Timedelta(days=29), demand.index[-1] - pd.Timedelta(days=2), freq="D")
-        X = features.make(demand, weather, origins, 2 * DAY)
+        X = features.make(demand, weather, origins, 2 * DAY).drop(columns=list(self.drop))
         y = demand.reindex(X.index.get_level_values("time")).to_numpy() - X["mean_4w"].to_numpy()
         ok = ~np.isnan(y)
         self.booster = lgb.train(self.params, lgb.Dataset(X[ok], y[ok]), num_boost_round=self.rounds)
         return self
 
     def forecast(self, demand, weather, origin, horizon):
-        X = features.make(demand, weather, pd.DatetimeIndex([origin]), horizon)
+        X = features.make(demand, weather, pd.DatetimeIndex([origin]), horizon).drop(columns=list(self.drop))
         pred = self.booster.predict(X) + X["mean_4w"].to_numpy()
         return pd.Series(pred, index=target_index(origin, horizon), name=self.name)
 

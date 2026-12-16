@@ -2,14 +2,18 @@
 
 **Live:** https://ryanward.dev/vic-demand-forecast/
 
-Every night ten models forecast Victoria's half-hourly electricity demand (AEMO region VIC1) for the next 48 hours:
-three simple benchmarks, MSTL + ETS, MSTL + ARIMA with weather, LightGBM, an LSTM, two zero-shot foundation models (Chronos-2 and Timestral) and an
-average of LightGBM and Chronos-2 (still run and scored, but left off the page to keep it simple). Each forecast is logged and scored against what happened and against AEMO's own
+Can off-the-shelf AI forecast Victoria's electricity demand as well as the grid operator? Every night nine models forecast Victoria's
+half-hourly electricity demand (AEMO region VIC1) for the next 48 hours: three simple benchmarks, MSTL + ETS, MSTL + ARIMA with weather,
+LightGBM, an LSTM and two zero-shot foundation models (Chronos-2 and Timestral). A tenth, the average of LightGBM and Chronos-2, is still
+run and scored but left off the page to keep it simple. Each forecast is logged and scored against what happened and against AEMO's own
 forecast. A year-long rolling-origin backtest shows how each would have done, not just what it says today.
 
-**Headline (backtest, Oct 2025 to Sep 2026):** AEMO's forecast is off by 4.0% today and 4.4% tomorrow. The best of mine,
-LightGBM, is off by 5.4% and 5.7%; the simple benchmarks by 11 to 14%. Chronos-2 and Timestral, used
-off the shelf with no training on this data, tie with LightGBM trained on seven years of it.
+**Headline (backtest, Oct 2025 to Sep 2026):** AEMO's forecast is off by 4.0% on the same day and 4.4% on the next. My best single
+model, LightGBM, is off by 5.4% and 5.7%; the simple benchmarks by 11 to 14%. Chronos-2 and Timestral, used off the shelf with no
+training on this data, tie with LightGBM trained on seven years of it (Timestral came out after the backtest year, so it may have seen
+it in training). Without the weather forecast, LightGBM is off by 8.8% and 9.6%.
+
+**Live (18 Nov to 15 Dec 2026):** Timestral was level with AEMO, mostly because AEMO had a harder month than in the same weeks of 2025.
 
 - **Page:** static, `index.html` + `assets/` (GitHub Pages; `_config.yml` keeps the Python code off the site).
 - **API:** https://ryanward-io--vic-demand-forecast.us-east.modal.run/forecast (Modal; browsers only let pages on https://ryanward.dev read it, though anyone can call it. Responses are gzipped and cached for 10 minutes).
@@ -19,7 +23,7 @@ off the shelf with no training on this data, tie with LightGBM trained on seven 
 | Piece | File | What it does |
 | --- | --- | --- |
 | Data | `src/vicdemand/data.py` | AEMO monthly price-and-demand CSVs (5-minute since 2021, averaged to half-hours) and Open-Meteo temperature for Melbourne, cached as parquet |
-| Models | `src/vicdemand/models.py`, `lstm.py`, `features.py` | One interface, `forecast(demand, weather, origin, horizon)`: three benchmarks, MSTL + ETS, MSTL + ARIMA with weather, LightGBM, an LSTM, Chronos-2 and Timestral (zero-shot foundation models, each with an 80% range), a LightGBM + Chronos-2 average, and AEMO's own forecast (`aemo.py`) as the reference |
+| Models | `src/vicdemand/models.py`, `lstm.py`, `features.py` | One interface, `forecast(demand, weather, origin, horizon)`: three benchmarks, MSTL + ETS, MSTL + ARIMA with weather, LightGBM, an LSTM, Chronos-2 and Timestral (zero-shot foundation models, each with an 80% range), a LightGBM + Chronos-2 average (not shown on the page), and AEMO's own forecast (`aemo.py`) as the reference |
 | Backtest | `src/vicdemand/backtest.py`, `scripts/backtest.py` | Every day in the window: stand at midnight, forecast 96 half-hours, score MAE / RMSE / MAPE split into "today" and "tomorrow", and compare pairs of models with a bootstrap that resamples whole weeks. Learned models retrain monthly on data up to that day; after the origin, models see the archived weather *forecast*, not what happened |
 | Daily job | `src/vicdemand/pipeline.py` | Refresh data, retrain learned models weekly, forecast with every model, append to the forecast log, rescore the live track record (models compared on the days they all forecast), write `latest.json` |
 | API | `src/vicdemand/api.py` | `GET /forecast` returns `latest.json` |
@@ -31,11 +35,17 @@ off the shelf with no training on this data, tie with LightGBM trained on seven 
 uv sync
 uv run pytest
 uv run python scripts/backtest.py --start 2025-10-01 --end 2026-09-28   # the published backtest -> results/backtest.json
+uv run python scripts/og_image.py           # rebuild the link-preview image from results/backtest.json (needs Node for Playwright)
 uv run python dev.py                        # daily job, then page + API on http://localhost:8002/?api=http://localhost:8002
 
 uv run modal deploy modal_app.py            # deploy (starts the nightly schedule); images install requirements/*.txt, exported from uv.lock
 uv run modal run modal_app.py::daily        # run the nightly job now (a rerun never replaces a forecast already logged)
 ```
+
+The published models weren't all run from the same commit: each was rerun on its own as it changed. `results/backtest.json` records,
+for each model, when its forecasts were made and the commit they were made from or first published in. Rerunning every model at HEAD
+should come close, but isn't guaranteed to match to the last MW. The backtest also runs one variant the nightly job doesn't, LightGBM
+without any weather features, to measure how much the weather adds.
 
 ## Data, licences and attribution
 

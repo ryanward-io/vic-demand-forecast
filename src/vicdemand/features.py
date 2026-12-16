@@ -13,6 +13,8 @@ import pandas as pd
 
 STEP = pd.Timedelta("30min")
 DAY = 48
+# Every feature that comes from the weather, so a model can be run without them to see how much they add.
+WEATHER = ["temp", "solar", "day_max_temp", "day_mean_temp", "prev_day_max_temp", "temp_recent_day", "temp_week"]
 
 
 @cache

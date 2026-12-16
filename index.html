@@ -17,8 +17,8 @@
   <meta property="og:image:alt" content="Bar chart of each model's average forecast miss over a year: AEMO 4.2%, the best of mine 5.2%, Timestral 5.8%, and the same-as-last-week guess 12.8%.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
-  <link rel="stylesheet" href="assets/app.css?v=202612091800">
-  <script src="assets/app.js?v=202612091800" type="module"></script>
+  <link rel="stylesheet" href="assets/app.css?v=202612161200">
+  <script src="assets/app.js?v=202612161200" type="module"></script>
 </head>
 <body>
   <header class="site">
@@ -83,13 +83,14 @@
     </div>
 
     <section class="panel" aria-labelledby="bt-title">
-      <h2 id="bt-title">How each model did over the past year</h2>
-      <p class="meta">A backtest replays the past. On every day from <span id="bt-start">1 Oct 2025</span> to <span id="bt-end">28 Sep 2026</span>,
+      <h2 id="bt-title">Past year, replayed</h2>
+      <p class="meta">A backtest: on every day from <span id="bt-start">1 Oct 2025</span> to <span id="bt-end">28 Sep 2026</span>,
         each model forecast the next two days using only what was known at midnight, and was then checked against what happened.</p>
       <div class="table-wrap" role="region" aria-label="Backtest scores table"><table id="bt-table" class="score"></table></div>
       <p class="scroll-hint" hidden>Scroll the table sideways for more →</p>
-      <p class="note">Average miss is how far the forecast was from actual demand, in megawatts (MW) and as a percentage.
-        "vs last week" compares each model with the lazy guess that this week repeats last week: 50 means it missed by half as much. Lower is better.
+      <p class="note">Both tables work the same way. They're sorted by "vs last week": each model's miss over the two days, against the lazy guess
+        that this week repeats last week (100). 50 means it missed by half as much. Average miss is how far the forecast was from actual demand,
+        in megawatts (MW) and as a percentage. Lower is better throughout.
         <span id="bt-gaps"></span></p>
 
       <h3 class="small-title">What it shows</h3>
@@ -130,6 +131,18 @@
       </details>
     </section>
 
+    <section class="panel" aria-labelledby="live-title">
+      <h2 id="live-title">Since <span id="live-from">18 Nov 2026</span>, live</h2>
+      <p class="meta">Every night at 1 am each model forecasts the next two days, and the forecast is logged before any of it happens.
+        It's scored once the actual demand is in, with every model scored on the same <span id="live-days">days</span>.</p>
+      <div class="table-wrap" role="region" aria-label="Live scores table"><table id="live-table" class="score"></table></div>
+      <p class="scroll-hint" hidden>Scroll the table sideways for more →</p>
+      <p class="note">Why the two tables disagree: a few weeks is short, so the order here moves from week to week, and the past year is the
+        steadier guide. But this is the cleaner test, because no model could have seen these days in training.
+        <span id="live-window"></span></p>
+      <p class="meta" id="live-status"></p>
+    </section>
+
     <section class="panel" aria-labelledby="models-title">
       <h2 id="models-title">The models</h2>
       <p class="meta">From simplest to most complex. The benchmarks and MSTL + ETS look only at past demand; the rest also get the weather forecast and the calendar.</p>
@@ -163,14 +176,6 @@
       </dl>
     </section>
 
-    <section class="panel" aria-labelledby="live-title">
-      <h2 id="live-title">Live track record</h2>
-      <p class="meta">Every forecast since 29 Oct 2026, logged when it's made and scored once the actual demand is in.
-        <span id="live-window">Models with under a week of scores are greyed out: too few days to compare.</span></p>
-      <div class="table-wrap" role="region" aria-label="Live scores table"><table id="live-table" class="score"></table></div>
-      <p class="scroll-hint" hidden>Scroll the table sideways for more →</p>
-      <p class="meta" id="live-status"></p>
-    </section>
   </main>
 
   <footer class="site">

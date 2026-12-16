@@ -219,7 +219,7 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label }) 
 }
 
 // ---- score tables ----
-function scoreTable(table, scores, models, { relative = {}, minDays = 0, reference = "aemo", caption, notes = {}, bestTag = "best of mine" }) {
+function scoreTable(table, scores, models, { relative = {}, minDays = 0, reference = "aemo", caption, notes = {} }) {
   const label = Object.fromEntries(models.map((m) => [m.name, m.label]));
   const leads = ["today", "tomorrow"];
   const by = {};
@@ -227,35 +227,37 @@ function scoreTable(table, scores, models, { relative = {}, minDays = 0, referen
   const total = (m) => isNum(by[m]?.today?.mae) && isNum(by[m]?.tomorrow?.mae) ? by[m].today.mae + by[m].tomorrow.mae : Infinity;
   const days = (m) => by[m]?.today?.days ?? 0;
   const enough = (m) => days(m) >= minDays;
-  const names = models.map((m) => m.name).filter((m) => by[m]);
-  const ours = names.filter((m) => m !== reference && enough(m)).sort((a, b) => total(a) - total(b));
-  const few = names.filter((m) => m !== reference && !enough(m)).sort((a, b) => total(a) - total(b));
-  const order = [...(by[reference] ? [reference] : []), ...ours, ...few];
-  const best = ours[0];
   // Fallback when the data has no paired ratio: total miss relative to "same day last week".
   const lazy = total("naive_week");
   const vsWeek = (m) => isNum(relative[m]) ? relative[m] : (isNum(lazy) && isFinite(total(m)) ? (100 * total(m)) / lazy : null);
+  // Sorted by the "vs last week" column, the one number per model the reader can see, so the order never looks wrong.
+  const rank = (m) => vsWeek(m) ?? Infinity;
+  const names = models.map((m) => m.name).filter((m) => by[m]);
+  const ours = names.filter((m) => m !== reference && enough(m)).sort((a, b) => rank(a) - rank(b));
+  const few = names.filter((m) => m !== reference && !enough(m)).sort((a, b) => rank(a) - rank(b));
+  const order = [...(by[reference] ? [reference] : []), ...ours, ...few];
+  const best = ours[0];
 
   table.replaceChildren(
     h("caption", { class: "sr-only", text: caption }),
     h("thead", {}, h("tr", {},
       h("th", { scope: "col", text: "Model" }),
-      ...leads.flatMap((l) => [h("th", { scope: "col", text: `Average miss ${l}` }), h("th", { scope: "col", class: "pct", text: `% ${l}` })]),
       h("th", { scope: "col", text: "vs last week" }),
+      ...leads.flatMap((l) => [h("th", { scope: "col", text: `Average miss ${l}` }), h("th", { scope: "col", class: "pct", text: `% ${l}` })]),
       h("th", { scope: "col", text: "Days" }))));
   const body = h("tbody");
   for (const m of order) {
     const r = by[m];
     const tags = [];
     if (m === reference) tags.push(h("span", { class: "tag", text: "reference" }));
-    if (m === best) tags.push(h("span", { class: "tag best", text: bestTag }));
+    if (m === best) tags.push(h("span", { class: "tag best", text: "best of mine" }));
     if (m !== reference && !enough(m)) tags.push(h("span", { class: "tag", text: "too few days" }));
     if (notes[m]) tags.push(h("span", { class: "tag note-tag", text: notes[m] }));
     const rel = vsWeek(m);
     body.append(h("tr", { class: [m === best && "best", m === reference && "ref", !enough(m) && "few"].filter(Boolean).join(" ") || null },
       h("th", { scope: "row" }, h("span", { class: "name", text: label[m] ?? m }), ...tags),
-      ...leads.flatMap((l) => [h("td", { text: fmtMW(r[l]?.mae) }), h("td", { class: "pct", text: isNum(r[l]?.mape) ? `${r[l].mape.toFixed(1)}%` : "–" })]),
       h("td", { text: isNum(rel) ? String(Math.round(rel)) : "–" }),
+      ...leads.flatMap((l) => [h("td", { text: fmtMW(r[l]?.mae) }), h("td", { class: "pct", text: isNum(r[l]?.mape) ? `${r[l].mape.toFixed(1)}%` : "–" })]),
       h("td", { text: String(days(m) || "–") })));
   }
   table.append(body);
@@ -305,7 +307,7 @@ function renderBacktest(bt) {
   $("bt-start").textContent = fmtDate(bt.start);
   $("bt-end").textContent = fmtDate(bt.end);
   const by = scoreTable($("bt-table"), bt.scores, bt.models, { relative: bt.relative, notes: BACKTEST_NOTES,
-    caption: "Backtest: average miss by model, lower is better" });
+    caption: "Past year: average miss by model, lower is better" });
   // Say so when a model was scored on fewer half-hours than the rest (AEMO has a few unpublished runs).
   const n = (m) => (by[m]?.today?.n ?? 0) + (by[m]?.tomorrow?.n ?? 0);
   const most = Math.max(...Object.keys(by).map(n));
@@ -495,9 +497,14 @@ function renderForecast(latest) {
 
   if (latest.live_score?.length) {
     const minDays = latest.min_live_days ?? MIN_LIVE_DAYS;
-    scoreTable($("live-table"), latest.live_score, latest.models, { relative: latest.live_relative, minDays, bestTag: "best of mine so far",
-      caption: "Live track record: average miss by model, lower is better" });
-    if (latest.live_from) $("live-window").textContent = liveWindow(latest, minDays);
+    const by = scoreTable($("live-table"), latest.live_score, latest.models, { relative: latest.live_relative, minDays,
+      caption: "Live: average miss by model, lower is better" });
+    if (latest.live_from) {
+      $("live-from").textContent = fmtDate(latest.live_from);
+      const days = Math.max(...Object.values(by).map((r) => r.today?.days ?? 0));
+      $("live-days").textContent = `${days} days`;
+      $("live-window").textContent = liveWindow(latest, minDays);
+    }
     updateScrollHints();
   } else {
     $("live-table").closest(".table-wrap").hidden = true;
@@ -512,8 +519,8 @@ function liveWindow(latest, minDays) {
   for (const [m, d] of Object.entries(latest.live_since || {})) (byDay[d] ??= []).push(label[m] ?? m);
   const days = Object.keys(byDay).sort();
   const joined = days.slice(1).map((d) => `${byDay[d].join(" and ")} from ${fmtDate(d)}`);
-  return `To keep it fair, models are compared on the same days: from ${fmtDate(latest.live_from)}, when the newest one started`
-    + (joined.length ? ` (${joined.join("; ")})` : "") + `. Models with under ${minDays} days of scores are greyed out and scored on their own days.`;
+  return (joined.length ? `Models joined on different days (${joined.join("; ")}), so the table starts when the newest one did. ` : "")
+    + `A model with under ${minDays} days of scores is greyed out and scored on its own days.`;
 }
 
 function showError(e, retry) {

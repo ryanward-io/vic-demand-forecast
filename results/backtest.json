@@ -3,8 +3,8 @@
  "end": "2026-09-28",
  "weather": "archived forecasts (Open-Meteo previous runs)",
  "run": {
-  "at": "2026-12-09T10:23:01+00:00",
-  "commit": "9347a17",
+  "at": "2026-12-16T06:00:11+00:00",
+  "commit": "cc94bb4",
   "command": "uv run python scripts/backtest.py --start 2025-10-01 --end 2026-09-28"
  },
  "models": [
@@ -52,8 +52,8 @@
    "name": "lightgbm",
    "label": "LightGBM (calendar + weather)",
    "run": {
-    "at": "2026-10-28",
-    "published_in": "20287fd"
+    "at": "2026-11-10",
+    "published_in": "d1f13c9"
    }
   },
   {
@@ -84,8 +84,16 @@
    "name": "aemo",
    "label": "AEMO's own forecast",
    "run": {
-    "at": "2026-10-28",
-    "published_in": "20287fd"
+    "at": "2026-11-10",
+    "published_in": "d1f13c9"
+   }
+  },
+  {
+   "name": "lightgbm_noweather",
+   "label": "LightGBM without weather",
+   "run": {
+    "at": "2026-12-16",
+    "published_in": "cc94bb4"
    }
   },
   {
@@ -181,6 +189,24 @@
    "mae": 270.76,
    "rmse": 385.28,
    "mape": 5.72,
+   "days": 363,
+   "n": 17424
+  },
+  {
+   "model": "lightgbm_noweather",
+   "lead": "today",
+   "mae": 406.43,
+   "rmse": 593.33,
+   "mape": 8.83,
+   "days": 363,
+   "n": 17424
+  },
+  {
+   "model": "lightgbm_noweather",
+   "lead": "tomorrow",
+   "mae": 442.78,
+   "rmse": 639.11,
+   "mape": 9.62,
    "days": 363,
    "n": 17424
   },
@@ -299,6 +325,7 @@
   "chronos2": 46.8,
   "ensemble": 41.8,
   "lightgbm": 45.1,
+  "lightgbm_noweather": 72.7,
   "lstm": 55.5,
   "mean_4w": 85.5,
   "mstl": 75.1,
@@ -404,6 +431,46 @@
    "lo": 131.6,
    "hi": 180.8,
    "a_better_pct": 85.0,
+   "days": 363,
+   "tie": false
+  },
+  {
+   "a": "aemo",
+   "b": "lightgbm",
+   "mw": 68.0,
+   "lo": 52.6,
+   "hi": 85.7,
+   "a_better_pct": 80.0,
+   "days": 363,
+   "tie": false
+  },
+  {
+   "a": "aemo",
+   "b": "timestral",
+   "mw": 74.7,
+   "lo": 57.0,
+   "hi": 93.2,
+   "a_better_pct": 75.0,
+   "days": 363,
+   "tie": false
+  },
+  {
+   "a": "aemo",
+   "b": "chronos2",
+   "mw": 78.2,
+   "lo": 57.9,
+   "hi": 99.3,
+   "a_better_pct": 74.0,
+   "days": 363,
+   "tie": false
+  },
+  {
+   "a": "lightgbm",
+   "b": "lightgbm_noweather",
+   "mw": 161.5,
+   "lo": 132.3,
+   "hi": 192.3,
+   "a_better_pct": 88.0,
    "days": 363,
    "tie": false
   }
@@ -734,6 +801,66 @@
    "model": "lightgbm",
    "month": "2026-09",
    "mae": 242.9
+  },
+  {
+   "model": "lightgbm_noweather",
+   "month": "2025-10",
+   "mae": 392.1
+  },
+  {
+   "model": "lightgbm_noweather",
+   "month": "2025-11",
+   "mae": 362.0
+  },
+  {
+   "model": "lightgbm_noweather",
+   "month": "2025-12",
+   "mae": 514.2
+  },
+  {
+   "model": "lightgbm_noweather",
+   "month": "2026-01",
+   "mae": 666.3
+  },
+  {
+   "model": "lightgbm_noweather",
+   "month": "2026-02",
+   "mae": 601.8
+  },
+  {
+   "model": "lightgbm_noweather",
+   "month": "2026-03",
+   "mae": 387.2
+  },
+  {
+   "model": "lightgbm_noweather",
+   "month": "2026-04",
+   "mae": 259.1
+  },
+  {
+   "model": "lightgbm_noweather",
+   "month": "2026-05",
+   "mae": 326.8
+  },
+  {
+   "model": "lightgbm_noweather",
+   "month": "2026-06",
+   "mae": 367.1
+  },
+  {
+   "model": "lightgbm_noweather",
+   "month": "2026-07",
+   "mae": 400.6
+  },
+  {
+   "model": "lightgbm_noweather",
+   "month": "2026-08",
+   "mae": 435.9
+  },
+  {
+   "model": "lightgbm_noweather",
+   "month": "2026-09",
+   "mae": 386.4
   },
   {
    "model": "lstm",

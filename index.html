@@ -17,8 +17,8 @@
   <meta property="og:image:alt" content="Bar chart of each model's average forecast miss over a year: AEMO 4.2%, the best of mine (LightGBM) 5.6%, Timestral 5.8%, and the same-as-last-week guess 12.8%.">
   <meta name="twitter:card" content="summary_large_image">
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
-  <link rel="stylesheet" href="assets/app.css?v=202612162100">
-  <script src="assets/app.js?v=202612162100" type="module"></script>
+  <link rel="stylesheet" href="assets/app.css?v=202612162200">
+  <script src="assets/app.js?v=202612162200" type="module"></script>
 </head>
 <body>
   <header class="site">
@@ -131,14 +131,15 @@
       <p class="note" id="live-window"></p>
       <p class="meta" id="live-status"></p>
 
-      <section class="so-what" aria-labelledby="so-what-title">
-        <h3 id="so-what-title">So what?</h3>
-        <p>The two tests disagree, which is tricky but not impossible to explain.</p>
-        <p><strong>The past year has AEMO clearly ahead.</strong> It's the bigger test, so for now it's the more reliable one.</p>
-        <p><strong>Live, Timestral drew level with AEMO</strong> over its first four weeks (18 Nov to 15 Dec), on days no model could have
-          seen in training. That's big, but four weeks is short and the order still changes week to week.</p>
-        <p class="bottom-line">For now, it's safe to say Timestral is a serious contender, and worth testing in any forecasting project.</p>
-      </section>
+    </section>
+
+    <section class="panel so-what" aria-labelledby="so-what-title">
+      <h2 id="so-what-title">So what?</h2>
+      <p>The two tests disagree, which is tricky but not impossible to explain.</p>
+      <p><strong>The past year has AEMO clearly ahead.</strong> It's the bigger test, so for now it's the more reliable one.</p>
+      <p><strong>Live, Timestral drew level with AEMO</strong> over its first four weeks (18 Nov to 15 Dec), on days no model could have
+        seen in training. That's big, but four weeks is short and the order still changes week to week.</p>
+      <p class="bottom-line">For now, it's safe to say Timestral is a serious contender, and worth testing in any forecasting project.</p>
     </section>
 
     <section class="panel" aria-labelledby="models-title">

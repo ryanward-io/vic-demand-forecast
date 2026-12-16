@@ -14,13 +14,14 @@ const SVG = "http://www.w3.org/2000/svg";
 const MARGIN = { top: 20, right: 12, bottom: 22, left: 48 };
 // Colour follows the model, never its rank or which models are shown. AEMO's forecast is the reference, so it gets a neutral grey.
 // Every forecast also has its own line pattern, so no two are told apart by colour alone.
-const COLOURS = { aemo: "--reference", ensemble: "--series-1", lightgbm: "--series-2", chronos2: "--series-3", timestral: "--series-7",
+const COLOURS = { aemo: "--reference", lightgbm: "--series-2", chronos2: "--series-3", timestral: "--series-7",
   lstm: "--series-4", mstl: "--series-5", arima: "--series-8", mean_4w: "--series-6", naive_day: "--series-6", naive_week: "--series-6" };
-const DASHES = { aemo: null, ensemble: null, lightgbm: "7 3", chronos2: "2 3", timestral: "10 3 2 3", lstm: "14 4", mstl: "4 2 1 2 1 2", arima: "12 3 3 3",
+const DASHES = { aemo: null, lightgbm: "7 3", chronos2: "2 3", timestral: "10 3 2 3", lstm: "14 4", mstl: "4 2 1 2 1 2", arima: "12 3 3 3",
   mean_4w: "5 4", naive_day: "1.5 3", naive_week: "9 3 1.5 3" };
-const WIDTHS = { ensemble: 3, aemo: 2.5 };
+const WIDTHS = { aemo: 2.5 };
+// The pipeline still runs an average of LightGBM and Chronos-2, but the page leaves it out to keep the comparison simple.
+const HIDDEN = new Set(["ensemble"]);
 // Few lines by default: the bar to beat (AEMO), the best off-the-shelf AI, the best trained model and the lazy guess.
-// The average sits exactly halfway between LightGBM and Chronos-2, so it adds a line without adding much to read.
 const SHOWN_BY_DEFAULT = ["aemo", "timestral", "lightgbm", "naive_week"];
 // Only Timestral's range is drawn: its 80% range held the actual about 78% of the time over the past year.
 const RANGE_MODELS = { timestral: "Timestral" };
@@ -29,14 +30,14 @@ const LATE_HOURS = 3;
 const MIN_LIVE_DAYS = 7;
 const STORE = "vdf:chart:v2";  // v2: new default lines and range, so old saved choices don't hide them
 // Short names for the tooltip and the screen-reader readout, where the full labels don't fit.
-const SHORT = { aemo: "AEMO", ensemble: "Average", lightgbm: "LightGBM", chronos2: "Chronos-2", timestral: "Timestral", lstm: "LSTM",
+const SHORT = { aemo: "AEMO", lightgbm: "LightGBM", chronos2: "Chronos-2", timestral: "Timestral", lstm: "LSTM",
   mstl: "Seasonal cycles", arima: "Cycles + weather", mean_4w: "4-week average", naive_day: "Yesterday", naive_week: "Last week", actual: "Actual" };
 // Plain names: what kind of model each is now shows separately (FAMILY in the tables, groups in the model notes).
 const NAMES = { lightgbm: "LightGBM", timestral: "Timestral", chronos2: "Chronos-2", lstm: "LSTM",
   mstl: "Seasonal cycles (MSTL)", arima: "Seasonal cycles + weather (ARIMA)" };
 const nameOf = (m) => NAMES[m.name] ?? m.label;
 // What kind of model each is, shown under its name in the score tables.
-const FAMILY = { aemo: "The grid operator's own", timestral: "Off-the-shelf AI", chronos2: "Off-the-shelf AI", ensemble: "Average of two models",
+const FAMILY = { aemo: "The grid operator's own", timestral: "Off-the-shelf AI", chronos2: "Off-the-shelf AI",
   lightgbm: "Machine learning, trained on Victoria", lstm: "Neural network, trained on Victoria", arima: "Classical statistics", mstl: "Classical statistics",
   mean_4w: "Rule of thumb", naive_day: "Rule of thumb", naive_week: "Rule of thumb" };
 // Shown next to a model in the backtest table.
@@ -237,6 +238,8 @@ function lineChart(host, series, { x0, x1, now, unit, fmt, bands = [], label, te
 
 // ---- score tables ----
 function scoreTable(table, scores, models, { minDays = 0, reference = "aemo", caption, notes = {} }) {
+  scores = scores.filter((s) => !HIDDEN.has(s.model));
+  models = models.filter((m) => !HIDDEN.has(m.name));
   const label = Object.fromEntries(models.map((m) => [m.name, nameOf(m)]));
   const by = {};
   for (const s of scores) (by[s.model] ??= {})[s.lead] = s;
@@ -509,7 +512,7 @@ function renderForecast(latest) {
 function liveWindow(latest, minDays) {
   const label = Object.fromEntries(latest.models.map((m) => [m.name, SHORT[m.name] ?? m.label]));
   const byDay = {};
-  for (const [m, d] of Object.entries(latest.live_since || {})) (byDay[d] ??= []).push(label[m] ?? m);
+  for (const [m, d] of Object.entries(latest.live_since || {}).filter(([m]) => !HIDDEN.has(m))) (byDay[d] ??= []).push(label[m] ?? m);
   const days = Object.keys(byDay).sort();
   const joined = days.slice(1).map((d) => `${byDay[d].join(" and ")} from ${fmtDate(d)}`);
   return (joined.length ? `Models joined on different days (${joined.join("; ")}), so the table starts when the newest one did. ` : "")

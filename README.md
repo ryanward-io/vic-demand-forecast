@@ -4,11 +4,11 @@
 
 Every night ten models forecast Victoria's half-hourly electricity demand (AEMO region VIC1) for the next 48 hours:
 three simple benchmarks, MSTL + ETS, MSTL + ARIMA with weather, LightGBM, an LSTM, two zero-shot foundation models (Chronos-2 and Timestral) and an
-average of LightGBM and Chronos-2. Each forecast is logged and scored against what happened and against AEMO's own
+average of LightGBM and Chronos-2 (still run and scored, but left off the page to keep it simple). Each forecast is logged and scored against what happened and against AEMO's own
 forecast. A year-long rolling-origin backtest shows how each would have done, not just what it says today.
 
-**Headline (backtest, Oct 2025 to Sep 2026):** AEMO's forecast is off by 4.0% today and 4.4% tomorrow. The best of mine, the
-LightGBM + Chronos-2 average, is off by 4.8% and 5.6%; the simple benchmarks by 11 to 14%. Chronos-2 and Timestral, used
+**Headline (backtest, Oct 2025 to Sep 2026):** AEMO's forecast is off by 4.0% today and 4.4% tomorrow. The best of mine,
+LightGBM, is off by 5.4% and 5.7%; the simple benchmarks by 11 to 14%. Chronos-2 and Timestral, used
 off the shelf with no training on this data, tie with LightGBM trained on seven years of it.
 
 - **Page:** static, `index.html` + `assets/` (GitHub Pages; `_config.yml` keeps the Python code off the site).
